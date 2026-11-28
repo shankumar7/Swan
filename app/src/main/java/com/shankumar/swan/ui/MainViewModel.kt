@@ -10,6 +10,8 @@ import com.shankumar.swan.data.LinkParser
 import com.shankumar.swan.data.MediaKind
 import com.shankumar.swan.data.Recents
 import com.shankumar.swan.data.SwanException
+import com.shankumar.swan.data.UpdateInfo
+import com.shankumar.swan.data.Updater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
 sealed interface SaveState {
@@ -26,6 +29,17 @@ sealed interface SaveState {
     data class Running(val progress: Float) : SaveState
     data object Done : SaveState
     data object Failed : SaveState
+}
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val info: UpdateInfo) : UpdateState
+    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
+    /** Downloaded; [needsPermission] means Android's "Install unknown apps" switch is still off. */
+    data class Ready(val info: UpdateInfo, val file: File, val needsPermission: Boolean = false) : UpdateState
+    data class Failed(val message: String, val info: UpdateInfo? = null) : UpdateState
 }
 
 data class UiState(
@@ -40,6 +54,8 @@ data class UiState(
     val toast: String? = null,
     val toastId: Long = 0,
     val preview: Int? = null,
+    val update: UpdateState = UpdateState.Idle,
+    val updateBannerHidden: Boolean = false,
 )
 
 class MainViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -48,7 +64,12 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     private var fetchJob: Job? = null
     private var saveAllJob: Job? = null
 
-    init { refreshUser() }
+    private var updateJob: Job? = null
+
+    init {
+        refreshUser()
+        checkForUpdates(manual = false)
+    }
 
     fun onInput(text: String) = _state.update { it.copy(input = text) }
 
@@ -139,6 +160,74 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         Recents.clear(app)
         _state.update { it.copy(recents = emptyList()) }
     }
+
+    /* ------------------------------------------------------------ updates */
+
+    fun checkForUpdates(manual: Boolean) {
+        val current = _state.value.update
+        if (current is UpdateState.Checking || current is UpdateState.Downloading || current is UpdateState.Ready) return
+        updateJob = viewModelScope.launch {
+            if (manual) _state.update { it.copy(update = UpdateState.Checking) }
+            val next = try {
+                Updater.check()?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed background check stays silent; only a manual check reports it.
+                if (manual) UpdateState.Failed(e.message ?: "Couldn't check for updates") else UpdateState.Idle
+            }
+            _state.update { it.copy(update = next, updateBannerHidden = it.updateBannerHidden && next !is UpdateState.Available) }
+        }
+    }
+
+    fun downloadUpdate() {
+        val info = when (val u = _state.value.update) {
+            is UpdateState.Available -> u.info
+            is UpdateState.Failed -> u.info ?: return
+            else -> return
+        }
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _state.update { it.copy(update = UpdateState.Downloading(info, 0f), updateBannerHidden = false) }
+            try {
+                val file = Updater.download(app, info) { p ->
+                    _state.update { s -> if (s.update is UpdateState.Downloading) s.copy(update = UpdateState.Downloading(info, p)) else s }
+                }
+                _state.update { it.copy(update = UpdateState.Ready(info, file)) }
+                installUpdate()
+            } catch (e: CancellationException) {
+                _state.update { it.copy(update = UpdateState.Available(info)) }
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(update = UpdateState.Failed(e.message ?: "Download failed", info)) }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() { updateJob?.cancel() }
+
+    fun installUpdate() {
+        val ready = _state.value.update as? UpdateState.Ready ?: return
+        if (!Updater.canInstall(app)) {
+            _state.update { it.copy(update = ready.copy(needsPermission = true)) }
+            Updater.openInstallPermissionSettings(app)
+            return
+        }
+        try {
+            Updater.install(app, ready.file)
+            _state.update { it.copy(update = ready.copy(needsPermission = false)) }
+        } catch (e: Exception) {
+            _state.update { it.copy(update = UpdateState.Failed(e.message ?: "Couldn't start the installer", ready.info)) }
+        }
+    }
+
+    /** Back from Android's "Install unknown apps" screen: carry on if the switch is now on. */
+    fun onResume() {
+        val u = _state.value.update
+        if (u is UpdateState.Ready && u.needsPermission && Updater.canInstall(app)) installUpdate()
+    }
+
+    fun hideUpdateBanner() = _state.update { it.copy(updateBannerHidden = true) }
 
     fun openPreview(i: Int?) = _state.update { it.copy(preview = i) }
 
