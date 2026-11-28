@@ -1,6 +1,7 @@
 package com.shankumar.swan
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.shankumar.swan.data.Instagram
 import com.shankumar.swan.ui.AnimatedBackdrop
 import com.shankumar.swan.ui.ClayProgress
@@ -109,6 +112,16 @@ class LoginActivity : ComponentActivity() {
                                     WebView(ctx).apply {
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
+                                        // Nothing local is reachable from this page.
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        settings.setGeolocationEnabled(false)
+                                        settings.saveFormData = false
+                                        // Don't add "X-Requested-With: com.shankumar.swan" to Instagram's requests:
+                                        // the login should look like a normal mobile browser.
+                                        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                                            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
+                                        }
                                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                         webChromeClient = object : android.webkit.WebChromeClient() {
                                             override fun onProgressChanged(view: WebView?, newProgress: Int) { progress = newProgress / 100f }
@@ -121,9 +134,14 @@ class LoginActivity : ComponentActivity() {
                                                 if (Instagram.isLoggedIn && url?.contains("/accounts/login") == false) done()
                                             }
                                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                                // Stay on Instagram / Facebook (for "Log in with Facebook"); block app deep links.
-                                                val scheme = request?.url?.scheme ?: return false
-                                                return scheme != "https" && scheme != "http"
+                                                // Only Instagram and Meta's own login pages load here, over HTTPS.
+                                                // Anything else (help links, app deep links) opens outside, or not at all.
+                                                val url = request?.url ?: return true
+                                                if (url.scheme == "https" && isTrustedHost(url.host)) return false
+                                                if (url.scheme == "https" || url.scheme == "http") {
+                                                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                                                }
+                                                return true
                                             }
                                         }
                                         loadUrl("${Instagram.BASE}/accounts/login/")
@@ -136,6 +154,12 @@ class LoginActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun isTrustedHost(host: String?): Boolean {
+        val h = host?.lowercase() ?: return false
+        return listOf("instagram.com", "facebook.com", "fb.com", "meta.com", "accountscenter.instagram.com")
+            .any { h == it || h.endsWith(".$it") }
     }
 
     private fun done() {

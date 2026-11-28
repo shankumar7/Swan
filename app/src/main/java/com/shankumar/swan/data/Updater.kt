@@ -3,6 +3,7 @@ package com.shankumar.swan.data
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -15,6 +16,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 data class UpdateInfo(
@@ -58,10 +60,12 @@ object Updater {
             val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
                 .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
                 ?: return@withContext null // a release without an APK can't be installed
+            val url = apk.getString("browser_download_url")
+            if (!isGitHubUrl(url)) return@withContext null
             UpdateInfo(
                 version = version,
                 notes = json.optString("body").trim(),
-                apkUrl = apk.getString("browser_download_url"),
+                apkUrl = url,
                 apkName = apk.getString("name"),
                 size = apk.optLong("size"),
             )
@@ -79,6 +83,8 @@ object Updater {
         val part = File(dir, target.name + ".part")
         val req = Request.Builder().url(info.apkUrl).header("User-Agent", "Swan-Android/$currentVersion").build()
         http.newCall(req).execute().use { r ->
+            // GitHub redirects release downloads to its own storage host; nothing else is accepted.
+            if (!isGitHubUrl(r.request.url.toString())) throw IOException("The download was redirected somewhere unexpected")
             if (!r.isSuccessful) throw IOException("Download failed (HTTP ${r.code})")
             val body = r.body ?: throw IOException("Empty download")
             val total = body.contentLength().takeIf { it > 0 } ?: info.size
@@ -105,6 +111,12 @@ object Updater {
             part.delete()
             throw IOException("The download was incomplete. Try again.")
         }
+        try {
+            verify(context, part, info.version)
+        } catch (e: IOException) {
+            part.delete()
+            throw e
+        }
         if (!part.renameTo(target)) throw IOException("Couldn't save the update")
         target
     }
@@ -116,6 +128,39 @@ object Updater {
         val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
+    }
+
+    private fun isGitHubUrl(url: String): Boolean {
+        val u = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val host = u.host?.lowercase() ?: return false
+        return u.scheme == "https" && (host == "github.com" || host.endsWith(".githubusercontent.com"))
+    }
+
+    /**
+     * Only hand the installer an APK that is Swan itself, a newer version, and signed with the
+     * same key as the installed app. Android enforces the key too; checking first gives a clear error.
+     */
+    @Suppress("DEPRECATION")
+    private fun verify(context: Context, apk: File, expectedVersion: String) {
+        val pm = context.packageManager
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val archive = pm.getPackageArchiveInfo(apk.path, flags) ?: throw IOException("The download isn't a valid app")
+        if (archive.packageName != context.packageName) throw IOException("The download isn't Swan")
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        if (archive.longVersionCode <= installed.longVersionCode) throw IOException("The download isn't newer than this version")
+        fun certs(info: android.content.pm.PackageInfo): Set<String> =
+            info.signingInfo?.let { si ->
+                (if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory)
+                    ?.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }
+            }.orEmpty().toSet()
+        val mine = certs(installed)
+        val theirs = certs(archive)
+        if (mine.isEmpty() || theirs.isEmpty() || mine.intersect(theirs).isEmpty()) {
+            throw IOException("This update isn't signed with Swan's key, so it was not installed")
+        }
+        if (archive.versionName != null && isNewer(expectedVersion, archive.versionName!!)) {
+            throw IOException("The download's version doesn't match release $expectedVersion")
+        }
     }
 
     fun install(context: Context, apk: File) {
