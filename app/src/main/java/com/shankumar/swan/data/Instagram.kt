@@ -66,7 +66,7 @@ object Instagram {
     private const val APP_ID_DESKTOP = "936619743392459"   // instagram.com on desktop
     private const val APP_ID_MOBILE = "1217981644879628"   // instagram.com in a mobile browser
     private const val DOC_ID_POST = "27128499623469141"
-    private const val LOGIN_MSG = "Instagram wants you to log in for this. Tap the account button at the top."
+    private const val LOGIN_MSG = "Instagram needs you to be logged in to load this."
 
     private const val MIN_ACCOUNT_GAP_MS = 2_500L
     private const val COOLDOWN_RATE_LIMIT_MS = 15 * 60_000L
@@ -268,7 +268,7 @@ object Instagram {
     // ------------------------------------------------------------------ stories
 
     private fun fetchStories(username: String, storyId: String?): FetchResult {
-        if (!isLoggedIn) throw SwanException("Stories need you to log in. Tap the account button at the top.", needsLogin = true)
+        if (!isLoggedIn) throw SwanException("Stories are only visible to logged-in accounts, so Swan needs your login to fetch them.", needsLogin = true)
         val user = accountGet("$BASE/api/v1/users/web_profile_info/?username=${URLEncoder.encode(username, "UTF-8")}")
             .optJSONObject("data")?.optJSONObject("user")
             ?: throw SwanException("@$username doesn't exist.")
@@ -289,7 +289,7 @@ object Instagram {
             .mapNotNull { n -> toItem(n, "${username}_story_${fmt.format(Date(n.optLong("taken_at") * 1000))}") }
         if (items.isEmpty()) throw SwanException("That story has expired.")
         val count = items.size
-        return FetchResult(LinkKind.STORY, username, "$count active stor${if (count == 1) "y" else "ies"}", items)
+        return FetchResult(LinkKind.STORY, username, "$count active stor${if (count == 1) "y" else "ies"}", items, verified = user.optBoolean("is_verified"))
     }
 
     // ------------------------------------------------------------------ parsing
@@ -305,7 +305,7 @@ object Instagram {
         }
         if (items.isEmpty()) throw SwanException("No downloadable media found in that post.")
         val realKind = if (kind == LinkKind.POST && m.optInt("media_type") == 2 && m.optString("product_type") == "clips") LinkKind.REEL else kind
-        return FetchResult(realKind, owner, caption, items)
+        return FetchResult(realKind, owner, caption, items, verified = m.optJSONObject("user")?.optBoolean("is_verified") == true)
     }
 
     private data class Version(val url: String, val w: Int, val h: Int)
@@ -323,8 +323,9 @@ object Instagram {
         val thumb = (images.firstOrNull { it.w >= 640 } ?: bestImage)?.url
         val bestVideo = videos.maxByOrNull { it.w.toLong() * it.h }
         val name = safeFileName(baseName)
+        val duration = n.optDouble("video_duration", 0.0).takeIf { it > 0 }?.let { kotlin.math.round(it).toInt() }
         return when {
-            bestVideo != null -> MediaItem(MediaKind.VIDEO, bestVideo.url, thumb ?: bestVideo.url, "$name.mp4", bestVideo.w, bestVideo.h)
+            bestVideo != null -> MediaItem(MediaKind.VIDEO, bestVideo.url, thumb ?: bestVideo.url, "$name.mp4", bestVideo.w, bestVideo.h, duration)
             bestImage != null -> MediaItem(MediaKind.IMAGE, bestImage.url, thumb ?: bestImage.url, "$name.jpg", bestImage.w, bestImage.h)
             else -> null
         }

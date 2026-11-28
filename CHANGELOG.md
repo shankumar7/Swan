@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.3.0 — 2026-11-28
+
+### Changed
+- New clean, minimal design based on the Swan Stitch mockups: calm charcoal/white palette, solid cards, no blur or clay
+- Headline "Save Instagram reels." with the last word rotating through reels, posts, stories and carousels
+- Input card with a live link-detection status, and errors (like "Login required") shown inline
+- Recent list shows the type, account and how long ago, e.g. "Carousel (6 items) · @studio.minimal · 48 min ago"
+- Results: the headline folds away; a source card shows the account (with verified badge), item count, caption and a Clear button
+- Full-bleed tiles with "1 of 4" and video length badges, the resolution, and a save button that turns into a progress ring and then a check
+- Shimmering placeholders and a "Fetching from Instagram…" status while loading
+- Preview: position pill, resolution, Save to gallery, Share and Copy link
+- Update card shows MB downloaded; About shows a short description
+
 ## v2.2.0 — 2026-11-28
 
 ### Added

@@ -67,8 +67,10 @@ class ScreenshotTest {
     private val result = FetchResult(
         LinkKind.POST, "travel.diaries", "Golden hour in the hills. Swipe for the full set ✨",
         List(4) { i ->
-            MediaItem(if (i == 1) MediaKind.VIDEO else MediaKind.IMAGE, "https://x/$i", "https://x/$i", "f$i.jpg", 1080, 1350)
+            MediaItem(if (i == 1) MediaKind.VIDEO else MediaKind.IMAGE, "https://x/$i", "https://x/$i", "f$i.jpg", 1080, if (i == 1) 1920 else 1350,
+                durationSec = if (i == 1) 18 else null)
         },
+        verified = true,
     )
 
     private fun shoot(name: String, dark: Boolean, state: UiState) {
@@ -89,7 +91,14 @@ class ScreenshotTest {
     }
 
     private val home = UiState(
-        recents = listOf("https://www.instagram.com/reel/C9xYz12AbC/", "https://www.instagram.com/p/DA1bc2/", "@natgeo"),
+        recents = run {
+            val now = System.currentTimeMillis()
+            listOf(
+                com.shankumar.swan.data.RecentItem("https://www.instagram.com/reel/C9xYz12AbC/", LinkKind.REEL, "kyoto.walks", 1, now - 2 * 60_000),
+                com.shankumar.swan.data.RecentItem("https://www.instagram.com/p/DA1bc2/", LinkKind.POST, "studio.minimal", 6, now - 48 * 60_000),
+                com.shankumar.swan.data.RecentItem("https://www.instagram.com/stories/natgeo/", LinkKind.STORY, "natgeo", 3, now - 3 * 3_600_000),
+            )
+        },
         user = "shan.k",
     )
     private val loaded = UiState(

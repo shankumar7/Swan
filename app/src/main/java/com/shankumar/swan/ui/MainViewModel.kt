@@ -8,6 +8,7 @@ import com.shankumar.swan.data.FetchResult
 import com.shankumar.swan.data.Instagram
 import com.shankumar.swan.data.LinkParser
 import com.shankumar.swan.data.MediaKind
+import com.shankumar.swan.data.RecentItem
 import com.shankumar.swan.data.Recents
 import com.shankumar.swan.data.SwanException
 import com.shankumar.swan.data.UpdateInfo
@@ -50,7 +51,7 @@ data class UiState(
     val result: FetchResult? = null,
     val saves: Map<Int, SaveState> = emptyMap(),
     val user: String? = null,
-    val recents: List<String> = emptyList(),
+    val recents: List<RecentItem> = emptyList(),
     val toast: String? = null,
     val toastId: Long = 0,
     val preview: Int? = null,
@@ -83,7 +84,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         fetchJob = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { Instagram.fetch(link) }
-                _state.update { it.copy(loading = false, result = result, recents = Recents.add(app, link)) }
+                _state.update { it.copy(loading = false, result = result, recents = Recents.add(app, link, result)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SwanException) {
@@ -160,6 +161,13 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         Instagram.logout()
         _state.update { it.copy(user = null) }
         toast("Logged out")
+    }
+
+    /** Back to the start screen. */
+    fun clearResult() {
+        fetchJob?.cancel()
+        saveAllJob?.cancel()
+        _state.update { it.copy(input = "", result = null, error = null, needsLogin = false, loading = false, saves = emptyMap(), preview = null) }
     }
 
     fun clearRecents() {

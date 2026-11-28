@@ -28,34 +28,42 @@ data class SwanPalette(
     val dark: Boolean,
     val bg: Color,          // screen
     val surface: Color,     // cards
-    val surface2: Color,    // inputs, tracks, placeholders
-    val hairline: Color,    // 1px borders and dividers
+    val surface2: Color,    // inputs, secondary buttons, icon tiles
+    val surface3: Color,    // chips, badges, tracks
+    val hairline: Color,    // dividers
     val ink: Color,
     val inkDim: Color,
     val inkFaint: Color,
-    val accent: Color,      // primary buttons, focus, progress
+    val accent: Color,      // primary buttons, progress
     val onAccent: Color,
+    val highlight: Color,   // the rotating headline word, live status
     val shadow: Color,
-    val ok: Color,
+    val ok: Color,          // saved check
+    val okText: Color,
+    val okSoft: Color,
     val danger: Color,
     val dangerSoft: Color,
 )
 
 val LightPalette = SwanPalette(
     dark = false,
-    bg = Color(0xFFF6F6F5),
+    bg = Color(0xFFF9F9F8),
     surface = Color.White,
-    surface2 = Color(0xFFF1F1F0),
-    hairline = Color(0xFFE6E6E4),
+    surface2 = Color(0xFFF4F4F3),
+    surface3 = Color(0xFFE8E8E7),
+    hairline = Color(0xFFEEEEED),
     ink = Charcoal,
-    inkDim = Color(0xFF6B6E74),
-    inkFaint = Color(0xFFA2A5AA),
+    inkDim = Color(0xFF5B5E64),
+    inkFaint = Color(0xFF94969B),
     accent = Charcoal,
     onAccent = Color.White,
-    shadow = Charcoal.copy(alpha = 0.06f),
+    highlight = Charcoal,
+    shadow = Charcoal.copy(alpha = 0.07f),
     ok = Color(0xFF1E9E63),
+    okText = Color(0xFF199B61),
+    okSoft = Color(0xFFE3F5EB),
     danger = Color(0xFFD0453E),
-    dangerSoft = Color(0xFFFCEDEC),
+    dangerSoft = Color(0xFFFCEEED),
 )
 
 val DarkPalette = SwanPalette(
@@ -63,16 +71,20 @@ val DarkPalette = SwanPalette(
     bg = Color(0xFF121315),
     surface = Color(0xFF1A1B1E),
     surface2 = Color(0xFF232428),
+    surface3 = Color(0xFF2C2E32),
     hairline = Color(0xFF2C2E32),
     ink = Color(0xFFF4F4F2),
     inkDim = Color(0xFFA3A6AC),
     inkFaint = Color(0xFF6C6F75),
     accent = Color(0xFFF4F4F2),
     onAccent = Charcoal,
+    highlight = Color(0xFF86F9B5),
     shadow = Color.Black.copy(alpha = 0.35f),
-    ok = Color(0xFF4CD38F),
-    danger = Color(0xFFFF7B72),
-    dangerSoft = Color(0xFF2A1A1A),
+    ok = Color(0xFF1E9E63),
+    okText = Color(0xFF86F9B5),
+    okSoft = Color(0xFF002714),
+    danger = Color(0xFFE5574F),
+    dangerSoft = Color(0xFF221718),
 )
 
 /** Plus Jakarta Sans: clean, slightly rounded geometric type. */

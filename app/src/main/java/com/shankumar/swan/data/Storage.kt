@@ -66,21 +66,53 @@ object Downloader {
     }
 }
 
-/** Recently fetched links, newest first. */
+/** One remembered fetch: the link plus enough detail to describe it in the Recent list. */
+data class RecentItem(
+    val link: String,
+    val kind: LinkKind?,
+    val owner: String?,
+    val count: Int,
+    val at: Long,
+)
+
+/** Recently fetched links, newest first. Stored only on this phone. */
 object Recents {
-    private const val KEY = "recents"
+    private const val KEY = "recents_v2"
+    private const val OLD_KEY = "recents"
     private fun prefs(c: Context) = c.getSharedPreferences("swan", Context.MODE_PRIVATE)
 
-    fun load(c: Context): List<String> = runCatching {
-        val arr = JSONArray(prefs(c).getString(KEY, "[]"))
-        (0 until arr.length()).map { arr.getString(it) }
+    fun load(c: Context): List<RecentItem> = runCatching {
+        val p = prefs(c)
+        val raw = p.getString(KEY, null)
+        if (raw == null) {
+            // Older versions stored bare links.
+            val old = JSONArray(p.getString(OLD_KEY, "[]"))
+            return@runCatching (0 until old.length()).map { RecentItem(old.getString(it), LinkParser.detect(old.getString(it)), null, 0, 0L) }
+        }
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            RecentItem(
+                link = o.getString("link"),
+                kind = o.optString("kind").takeIf { it.isNotEmpty() }?.let { k -> runCatching { LinkKind.valueOf(k) }.getOrNull() },
+                owner = o.optString("owner").takeIf { it.isNotEmpty() },
+                count = o.optInt("count"),
+                at = o.optLong("at"),
+            )
+        }
     }.getOrDefault(emptyList())
 
-    fun add(c: Context, link: String): List<String> {
-        val list = (listOf(link) + load(c).filter { it != link }).take(8)
-        prefs(c).edit().putString(KEY, JSONArray(list).toString()).apply()
+    fun add(c: Context, link: String, result: FetchResult): List<RecentItem> {
+        val item = RecentItem(link, result.kind, result.owner, result.items.size, System.currentTimeMillis())
+        val list = (listOf(item) + load(c).filter { it.link != link }).take(8)
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(org.json.JSONObject().put("link", it.link).put("kind", it.kind?.name ?: "").put("owner", it.owner ?: "")
+                .put("count", it.count).put("at", it.at))
+        }
+        prefs(c).edit().putString(KEY, arr.toString()).remove(OLD_KEY).apply()
         return list
     }
 
-    fun clear(c: Context) = prefs(c).edit().remove(KEY).apply()
+    fun clear(c: Context) = prefs(c).edit().remove(KEY).remove(OLD_KEY).apply()
 }

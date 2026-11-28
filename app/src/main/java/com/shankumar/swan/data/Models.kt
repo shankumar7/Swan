@@ -9,6 +9,8 @@ data class MediaItem(
     val fileName: String,
     val width: Int,
     val height: Int,
+    /** Video length in seconds, when Instagram reports it. */
+    val durationSec: Int? = null,
 )
 
 enum class LinkKind(val label: String) { POST("Post"), REEL("Reel"), STORY("Story") }
@@ -18,6 +20,7 @@ data class FetchResult(
     val owner: String,
     val caption: String,
     val items: List<MediaItem>,
+    val verified: Boolean = false,
 )
 
 /** A failure with a message that can be shown to the user as-is. */

@@ -4,7 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -133,7 +134,7 @@ fun SwanCard(
         modifier
             .dropShadow(CardShape, Shadow(radius = 24.dp, color = p.shadow, offset = DpOffset(0.dp, 6.dp)))
             .background(fill ?: p.surface, CardShape)
-            .border(1.dp, border ?: p.hairline, CardShape)
+            .then(if (border != null) Modifier.border(1.dp, border, CardShape) else Modifier)
             .padding(padding),
         content = content,
     )
@@ -169,7 +170,7 @@ fun SwanButton(
         .pressable(enabled = enabled && !loading, onClick = onClick)
     m = when (style) {
         BtnStyle.Primary -> m.background(p.accent, shape)
-        BtnStyle.Secondary -> m.background(p.surface, shape).border(1.dp, p.hairline, shape)
+        BtnStyle.Secondary -> m.background(p.surface2, shape)
         BtnStyle.Ghost -> m.clip(shape)
     }
     Box(m.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
@@ -206,7 +207,7 @@ fun RoundIconButton(
     val p = LocalPalette.current
     val base = modifier.size(size).pressable(onClick = onClick)
     Box(
-        if (filled) base.background(p.accent, CircleShape) else base.background(p.surface, CircleShape).border(1.dp, p.hairline, CircleShape),
+        if (filled) base.background(p.accent, CircleShape) else base.background(p.surface2, CircleShape),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription, tint = if (filled) p.onAccent else p.ink, modifier = Modifier.size(size * 0.48f)) }
 }
@@ -226,13 +227,12 @@ fun LinkField(
     val shape = RoundedCornerShape(14.dp)
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val borderColor by animateColorAsState(if (focused) p.accent else p.hairline, tween(180), label = "fieldBorder")
-    val borderWidth by animateDpAsState(if (focused) 1.5.dp else 1.dp, tween(180), label = "fieldBorderW")
+    val borderColor by animateColorAsState(if (focused) p.accent else Color.Transparent, tween(180), label = "fieldBorder")
     Row(
-        modifier.fillMaxWidth().height(56.dp)
-            .background(if (focused) p.surface else p.surface2, shape)
-            .border(borderWidth, borderColor, shape)
-            .padding(start = 16.dp, end = 6.dp),
+        modifier.fillMaxWidth().height(52.dp)
+            .background(p.surface2, shape)
+            .border(1.5.dp, borderColor, shape)
+            .padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Link, null, tint = if (focused) p.ink else p.inkFaint, modifier = Modifier.size(20.dp))
@@ -264,7 +264,7 @@ fun LinkField(
 fun ThinProgress(progress: Float, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val animated by animateFloatAsState(progress.coerceIn(0f, 1f), spring(stiffness = 120f), label = "progress")
-    Box(modifier.height(4.dp).fillMaxWidth().clip(CircleShape).background(p.surface2)) {
+    Box(modifier.height(6.dp).fillMaxWidth().clip(CircleShape).background(p.surface3)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(animated.coerceAtLeast(0.03f)).clip(CircleShape).background(p.accent))
     }
 }
@@ -278,7 +278,7 @@ fun ProgressRing(progress: Float, modifier: Modifier = Modifier, size: Dp = 40.d
         val w = stroke.toPx()
         val inset = w / 2
         val arcSize = Size(this.size.width - w, this.size.height - w)
-        drawArc(p.surface2, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(w))
+        drawArc(p.surface3, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(w))
         drawArc(p.accent, -90f, 360f * animated, false, Offset(inset, inset), arcSize, style = Stroke(w, cap = StrokeCap.Round))
     }
 }
@@ -293,4 +293,36 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, action: String? =
                 modifier = Modifier.clip(CircleShape).pressable(haptic = false, onClick = onAction).padding(horizontal = 8.dp, vertical = 6.dp))
         }
     }
+}
+
+/** A soft light band sweeping across placeholders while content loads. */
+@Composable
+fun Modifier.shimmer(): Modifier {
+    val p = LocalPalette.current
+    val x by androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer").animateFloat(
+        initialValue = -1f, targetValue = 2f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(1600, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "x",
+    )
+    val band = if (p.dark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.7f)
+    return this.drawWithContent {
+        drawContent()
+        val w = size.width
+        drawRect(
+            androidx.compose.ui.graphics.Brush.linearGradient(
+                0f to Color.Transparent, 0.5f to band, 1f to Color.Transparent,
+                start = Offset(w * x - w * 0.6f, 0f), end = Offset(w * x, size.height * 0.4f),
+            )
+        )
+    }
+}
+
+/** Small rounded label: "Post · 4 items", "1 of 4", count badges. */
+@Composable
+fun Chip(text: String, modifier: Modifier = Modifier, color: Color? = null, textColor: Color? = null) {
+    val p = LocalPalette.current
+    Text(
+        text, color = textColor ?: p.inkDim, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+        modifier = modifier.background(color ?: p.surface2, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }

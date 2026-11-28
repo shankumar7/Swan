@@ -69,23 +69,30 @@ private fun mb(bytes: Long) = if (bytes <= 0) "" else " · %.1f MB".format(bytes
 fun UpdateBanner(update: UpdateState, vm: MainViewModel) {
     val p = LocalPalette.current
     val info = update.info ?: return
-    SwanCard(Modifier.fillMaxWidth(), padding = PaddingValues(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(p.accent, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.SystemUpdate, null, tint = p.onAccent, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(14.dp))
+    SwanCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("Update available", color = p.ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text("${Updater.currentVersion} → ${info.version}${mb(info.size)}", color = p.inkDim, fontSize = 13.sp)
+                Row(Modifier.background(p.surface3, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).background(p.ok, CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Update available", color = p.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${Updater.currentVersion} → ${info.version}", color = p.ink, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, letterSpacing = (-0.3).sp)
+                    Text(mb(info.size), color = p.inkDim, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+                }
+            }
+            Box(Modifier.size(34.dp).background(p.surface2, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.SystemUpdate, null, tint = p.inkDim, modifier = Modifier.size(18.dp))
             }
         }
         val preview = notesPreview(info.notes, 3)
         if (preview.isNotEmpty() && update is UpdateState.Available) {
             Spacer(Modifier.height(12.dp))
-            Text(preview, color = p.inkDim, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(preview, color = p.inkDim, fontSize = 13.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         UpdateActions(update, vm, onLater = vm::hideUpdateBanner)
     }
 }
@@ -102,18 +109,25 @@ private fun UpdateActions(update: UpdateState, vm: MainViewModel, onLater: (() -
     ) { u ->
         when (u) {
             is UpdateState.Available -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (onLater != null) SwanButton("Later", Modifier.weight(1f), style = BtnStyle.Secondary, height = 46.dp, onClick = onLater)
-                SwanButton("Download & install", Modifier.weight(2f), icon = Icons.Rounded.Download, height = 46.dp, onClick = vm::downloadUpdate)
+                if (onLater != null) SwanButton("Later", style = BtnStyle.Secondary, height = 42.dp, onClick = onLater)
+                SwanButton("Download & install", Modifier.weight(1f), icon = Icons.Rounded.Download, height = 42.dp, onClick = vm::downloadUpdate)
             }
             is UpdateState.Downloading -> Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Downloading… ${(u.progress * 100).toInt()}%", color = p.inkDim, fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Text("Cancel", color = p.inkFaint, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(CircleShape).pressable(haptic = false, onClick = vm::cancelUpdateDownload).padding(8.dp))
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(15.dp), color = p.ink, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Downloading update…", color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text("Cancel", color = p.inkDim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clip(CircleShape).pressable(haptic = false, onClick = vm::cancelUpdateDownload).padding(horizontal = 8.dp, vertical = 6.dp))
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 ThinProgress(u.progress)
+                Spacer(Modifier.height(6.dp))
+                Row {
+                    val total = u.info.size / 1_048_576.0
+                    Text(if (total > 0) "%.1f / %.1f MB".format(total * u.progress, total) else "", color = p.inkDim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text("${(u.progress * 100).toInt()}%", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
             }
             is UpdateState.Ready -> Column {
                 if (u.needsPermission) {
@@ -148,21 +162,26 @@ fun AboutDialog(update: UpdateState, vm: MainViewModel, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
     SwanDialog(onDismiss) {
-        LogoMark(size = 64)
+        LogoMark(size = 72)
         Spacer(Modifier.height(14.dp))
-        Text("Swan", color = p.ink, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, letterSpacing = (-0.4).sp)
-        Text("Version ${Updater.currentVersion}", color = p.inkDim, fontSize = 13.sp)
+        Text("Swan", color = p.ink, fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = (-0.4).sp)
+        Text("Version ${Updater.currentVersion}", color = p.inkDim, fontSize = 12.5.sp)
+        Spacer(Modifier.height(6.dp))
+        Text("A personal gallery saver for Instagram", color = p.inkDim, fontSize = 13.5.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
 
         when (update) {
             UpdateState.Idle, UpdateState.Checking, UpdateState.UpToDate -> {
                 if (update == UpdateState.UpToDate) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = p.ok, modifier = Modifier.size(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth().background(p.okSoft, RoundedCornerShape(10.dp)).padding(vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, null, tint = p.okText, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("You're on the latest version", color = p.ok, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("You're on the latest version", color = p.okText, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
                 SwanButton("Check for updates", Modifier.fillMaxWidth(), icon = Icons.Rounded.Refresh, height = 48.dp,
                     loading = update == UpdateState.Checking, onClick = { vm.checkForUpdates(manual = true) })
@@ -184,7 +203,7 @@ fun AboutDialog(update: UpdateState, vm: MainViewModel, onDismiss: () -> Unit) {
 
         Spacer(Modifier.height(10.dp))
         Text(
-            "View all releases", color = p.inkDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            "View all releases on GitHub ↗", color = p.inkDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.clip(CircleShape).pressable(haptic = false) { Updater.openReleasesPage(context) }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         )
