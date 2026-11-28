@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.1.0 — 2026-11-28
+
+### Changed
+- New colour palette taken from the Swan logo: charcoal `#1F2124`, white, and cool silvers and graphites in between
+- Light theme: pearl and silver glass with charcoal clay buttons
+- Dark theme: the logo's charcoal with white/silver clay buttons
+- The logo's pinwheel now turns slowly behind the glass panels
+
 ## v2.0.0 — 2026-11-28
 
 Swan is now a native Android app (APK).

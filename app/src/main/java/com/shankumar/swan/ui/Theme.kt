@@ -11,6 +11,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
+/** The logo's own colours: charcoal #1F2124 and white, with cool silvers and graphites between them. */
+val Charcoal = Color(0xFF1F2124)
+
 @Immutable
 data class SwanPalette(
     val dark: Boolean,
@@ -18,6 +21,7 @@ data class SwanPalette(
     val bgBottom: Color,
     val blobs: List<Color>,
     val blobAlpha: Float,
+    val watermark: Color,
     val ink: Color,
     val inkDim: Color,
     val inkFaint: Color,
@@ -32,65 +36,74 @@ data class SwanPalette(
     val clayHighlight: Color,
     val clayInset: Color,
     val field: Color,
-    // accents
+    // primary action: a graphite clay in light mode, a white/silver clay in dark mode
     val accentA: Color,
     val accentB: Color,
-    val accentC: Color,
+    val onAccent: Color,
+    val textFrom: Color,
+    val textTo: Color,
     val danger: Color,
     val ok: Color,
 ) {
     val accent: Brush get() = Brush.linearGradient(listOf(accentA, accentB))
-    val accentText: Brush get() = Brush.linearGradient(listOf(accentC, accentA, accentB))
+    val accentText: Brush get() = Brush.linearGradient(listOf(textFrom, textTo))
+    val ring: Brush get() = Brush.sweepGradient(listOf(textFrom, textTo, textFrom))
 }
 
 val LightPalette = SwanPalette(
     dark = false,
-    bgTop = Color(0xFFF3EEFF),
-    bgBottom = Color(0xFFFFEDF5),
-    blobs = listOf(Color(0xFFFF9CC7), Color(0xFFA99BFF), Color(0xFFFFCB9A), Color(0xFF8EE6D3)),
-    blobAlpha = 0.75f,
-    ink = Color(0xFF2A2142),
-    inkDim = Color(0xFF6B6388),
-    inkFaint = Color(0xFF9C95B5),
-    glassTint = Color.White.copy(alpha = 0.40f),
+    bgTop = Color(0xFFF5F5F3),
+    bgBottom = Color(0xFFE8E9EC),
+    blobs = listOf(Color(0xFFC3C8CF), Color(0xFFFFFFFF), Color(0xFFA9AEB6), Color(0xFFDCD9D2)),
+    blobAlpha = 0.85f,
+    watermark = Charcoal.copy(alpha = 0.06f),
+    ink = Charcoal,
+    inkDim = Color(0xFF5B5F66),
+    inkFaint = Color(0xFF979BA2),
+    glassTint = Color.White.copy(alpha = 0.42f),
     glassBorderTop = Color.White.copy(alpha = 0.95f),
-    glassBorderBottom = Color.White.copy(alpha = 0.20f),
-    clay = Color(0xFFFCFAFF),
-    clayDeep = Color(0xFFEDE7FB),
-    clayShadow = Color(0xFF6B4FB8).copy(alpha = 0.22f),
+    glassBorderBottom = Color.White.copy(alpha = 0.25f),
+    clay = Color(0xFFFBFBFA),
+    clayDeep = Color(0xFFE4E5E8),
+    clayShadow = Charcoal.copy(alpha = 0.20f),
     clayHighlight = Color.White.copy(alpha = 0.95f),
-    clayInset = Color(0xFF5A3FA0).copy(alpha = 0.16f),
-    field = Color(0xFFF1ECFB),
-    accentA = Color(0xFFFF6FAE),
-    accentB = Color(0xFF8F7BFF),
-    accentC = Color(0xFFFFA86B),
-    danger = Color(0xFFE5486A),
-    ok = Color(0xFF1FAE7A),
+    clayInset = Charcoal.copy(alpha = 0.13f),
+    field = Color(0xFFECEDEF),
+    accentA = Color(0xFF41454C),
+    accentB = Charcoal,
+    onAccent = Color.White,
+    textFrom = Color(0xFF8C919A),
+    textTo = Charcoal,
+    danger = Color(0xFFC2413B),
+    ok = Color(0xFF2E9E6B),
 )
 
 val DarkPalette = SwanPalette(
     dark = true,
-    bgTop = Color(0xFF1B1438),
-    bgBottom = Color(0xFF110C24),
-    blobs = listOf(Color(0xFFFF4F9A), Color(0xFF7C5CFF), Color(0xFFFF9A4F), Color(0xFF2EC4A6)),
-    blobAlpha = 0.50f,
-    ink = Color(0xFFF5F1FF),
-    inkDim = Color(0xFFB9B1D6),
-    inkFaint = Color(0xFF7F77A0),
-    glassTint = Color.White.copy(alpha = 0.07f),
-    glassBorderTop = Color.White.copy(alpha = 0.30f),
+    bgTop = Charcoal,
+    bgBottom = Color(0xFF131416),
+    blobs = listOf(Color(0xFF4A4E56), Color(0xFF6E737C), Color(0xFF34373D), Color(0xFF5A5F68)),
+    blobAlpha = 0.55f,
+    watermark = Color.White.copy(alpha = 0.05f),
+    ink = Color(0xFFF5F5F3),
+    inkDim = Color(0xFFB3B7BD),
+    inkFaint = Color(0xFF7B8087),
+    glassTint = Color.White.copy(alpha = 0.06f),
+    glassBorderTop = Color.White.copy(alpha = 0.28f),
     glassBorderBottom = Color.White.copy(alpha = 0.04f),
-    clay = Color(0xFF2E2655),
-    clayDeep = Color(0xFF241D47),
-    clayShadow = Color.Black.copy(alpha = 0.55f),
-    clayHighlight = Color.White.copy(alpha = 0.16f),
-    clayInset = Color.Black.copy(alpha = 0.50f),
-    field = Color(0xFF1F1840),
-    accentA = Color(0xFFFF5FA2),
-    accentB = Color(0xFF8B6BFF),
-    accentC = Color(0xFFFFA25C),
-    danger = Color(0xFFFF7A8A),
-    ok = Color(0xFF5CF2B4),
+    clay = Color(0xFF2B2D31),
+    clayDeep = Color(0xFF232528),
+    clayShadow = Color.Black.copy(alpha = 0.60f),
+    clayHighlight = Color.White.copy(alpha = 0.13f),
+    clayInset = Color.Black.copy(alpha = 0.55f),
+    field = Color(0xFF18191C),
+    accentA = Color.White,
+    accentB = Color(0xFFC4C8CE),
+    onAccent = Charcoal,
+    textFrom = Color.White,
+    textTo = Color(0xFF8E939B),
+    danger = Color(0xFFFF8A80),
+    ok = Color(0xFF6FE3A8),
 )
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }

@@ -203,7 +203,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.full(key: String
 private fun TopBar(user: String?, onAccount: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        ClaySurface(shape = RoundedCornerShape(16.dp), fill = SolidColor(Color(0xFF1F2124)), depth = 10.dp) {
+        ClaySurface(shape = RoundedCornerShape(16.dp), fill = SolidColor(Charcoal), depth = 10.dp) {
             Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.logo_mark), "Swan", Modifier.size(30.dp))
             }
@@ -306,7 +306,7 @@ private fun Tip(icon: androidx.compose.ui.graphics.vector.ImageVector, title: St
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         ClaySurface(shape = RoundedCornerShape(14.dp), depth = 8.dp) {
-            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = p.accentB, modifier = Modifier.size(20.dp)) }
+            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = p.ink, modifier = Modifier.size(20.dp)) }
         }
         Spacer(Modifier.width(14.dp))
         Column {
@@ -354,7 +354,7 @@ private fun ResultHeader(
     GlassPanel(haze, Modifier.fillMaxWidth().entrance(0), shape = RoundedCornerShape(28.dp)) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(50.dp).background(Brush.linearGradient(listOf(p.accentC, p.accentA, p.accentB)), CircleShape).padding(2.5.dp)) {
+                Box(Modifier.size(50.dp).background(p.ring, CircleShape).padding(2.5.dp)) {
                     Box(Modifier.fillMaxSize().background(p.clay, CircleShape), contentAlignment = Alignment.Center) {
                         Text(owner.take(1).uppercase(), color = p.ink, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
                     }
@@ -494,7 +494,7 @@ private fun Toast(state: UiState, onHide: (Long) -> Unit, modifier: Modifier) {
     ) {
         var last by remember { mutableStateOf("") }
         state.toast?.let { last = it }
-        ClaySurface(shape = CircleShape, fill = SolidColor(if (p.dark) p.clay else Color(0xFF2A2142)), depth = 12.dp) {
+        ClaySurface(shape = CircleShape, fill = SolidColor(if (p.dark) Color(0xFF3A3D43) else Charcoal), depth = 12.dp) {
             Text(last, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp))
         }
@@ -507,7 +507,7 @@ private fun AccountDialog(user: String, onLogout: () -> Unit, onDismiss: () -> U
     Dialog(onDismissRequest = onDismiss) {
         ClaySurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp), depth = 18.dp) {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(64.dp).background(Brush.linearGradient(listOf(p.accentC, p.accentA, p.accentB)), CircleShape).padding(3.dp)) {
+                Box(Modifier.size(64.dp).background(p.ring, CircleShape).padding(3.dp)) {
                     Box(Modifier.fillMaxSize().background(p.clay, CircleShape), contentAlignment = Alignment.Center) {
                         Text(user.removePrefix("@").take(1).uppercase(), color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                     }

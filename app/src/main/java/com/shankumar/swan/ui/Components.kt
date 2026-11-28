@@ -65,7 +65,7 @@ fun ClayButton(
 ) {
     val p = LocalPalette.current
     val fill: Brush = if (primary) p.accent else SolidColor(p.clay)
-    val fg = if (primary) Color.White else p.ink
+    val fg = if (primary) p.onAccent else p.ink
     ClaySurface(
         modifier = modifier.height(height).squishClickable(enabled = enabled && !loading, onClick = onClick),
         shape = RoundedCornerShape(height / 2.6f),
@@ -99,7 +99,7 @@ fun ClayChip(label: String, selected: Boolean, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val scale by animateFloatAsState(if (selected) 1.06f else 1f, spring(dampingRatio = 0.4f, stiffness = 380f), label = "chipScale")
     val depth by animateDpAsState(if (selected) 10.dp else 6.dp, spring(stiffness = 300f), label = "chipDepth")
-    val textColor by animateColorAsState(if (selected) Color.White else p.inkDim, tween(220), label = "chipText")
+    val textColor by animateColorAsState(if (selected) p.onAccent else p.inkDim, tween(220), label = "chipText")
     val selAlpha by animateFloatAsState(if (selected) 1f else 0f, tween(260), label = "chipFill")
     ClaySurface(
         modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },

@@ -26,6 +26,13 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.shankumar.swan.R
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -138,7 +145,12 @@ fun GlassPanel(
 @Composable
 fun AnimatedBackdrop(modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val phase by rememberInfiniteTransition(label = "backdrop").animateFloat(
+    val logo = ImageBitmap.imageResource(R.drawable.logo_mark)
+    val tint = remember(p) { ColorFilter.tint(p.watermark) }
+    val transition = rememberInfiniteTransition(label = "backdrop")
+    // The logo's pinwheel turns once every 90 s behind everything.
+    val spin by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "spin")
+    val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2 * Math.PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(30_000, easing = LinearEasing)),
@@ -172,6 +184,16 @@ fun AnimatedBackdrop(modifier: Modifier = Modifier) {
                     center = c, radius = r,
                 ),
                 radius = r, center = c,
+            )
+        }
+        val d = s * 1.15f
+        val pivot = Offset(size.width * 0.82f, size.height * 0.30f)
+        rotate(spin, pivot) {
+            drawImage(
+                logo,
+                dstOffset = IntOffset((pivot.x - d / 2).toInt(), (pivot.y - d / 2).toInt()),
+                dstSize = IntSize(d.toInt(), d.toInt()),
+                colorFilter = tint,
             )
         }
     }
