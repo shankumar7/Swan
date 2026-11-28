@@ -1,4 +1,19 @@
+# Python web version
 .venv/
-config.json
-cookies.txt
+web/.venv/
+web/config.json
+web/cookies.txt
 __pycache__/
+
+# Android
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+*.jks
+*.keystore
+signing.properties
