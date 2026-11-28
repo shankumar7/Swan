@@ -7,7 +7,9 @@ Run:  python app.py            -> http://127.0.0.1:5000
 import argparse
 import json
 import os
+import hmac
 import re
+import secrets
 import sys
 import webbrowser
 from pathlib import Path
@@ -28,6 +30,48 @@ ALLOWED_MEDIA_HOSTS = ("cdninstagram.com", "fbcdn.net")
 
 app = Flask(__name__)
 DEMO = False
+PORT = 5000
+LAN_IP = None
+ACCESS_KEY = None  # set in --lan mode: other devices need it, this computer doesn't
+
+
+@app.before_request
+def guard():
+    """Protect the logged-in account.
+
+    - Host check: blocks DNS-rebinding, where a website tricks the browser into calling this server.
+    - POSTs must be same-origin JSON: blocks other websites from submitting requests (CSRF).
+    - In --lan mode, other devices on the network need the access key printed at startup.
+    """
+    allowed_hosts = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+    if LAN_IP:
+        allowed_hosts.add(f"{LAN_IP}:{PORT}")
+    if request.host not in allowed_hosts:
+        abort(403)
+    if request.method == "POST":
+        origin = request.headers.get("Origin")
+        if origin and urlparse(origin).netloc != request.host:
+            abort(403)
+        if not request.is_json and request.path != "/api/logout":
+            abort(415)
+    local = request.remote_addr in ("127.0.0.1", "::1")
+    # Over LAN the connection is plain HTTP, so the Instagram password must never travel over it.
+    if not local and request.path == "/api/login":
+        return jsonify(ok=False, error="For safety, log in on the computer running Swan, not over Wi-Fi."), 403
+    if ACCESS_KEY and not local:
+        given = request.args.get("key") or request.cookies.get("swan_key") or ""
+        if not hmac.compare_digest(given, ACCESS_KEY):
+            abort(403)
+
+
+@app.after_request
+def remember_key(resp):
+    if ACCESS_KEY and request.args.get("key") == ACCESS_KEY:
+        resp.set_cookie("swan_key", ACCESS_KEY, httponly=True, samesite="Strict", max_age=30 * 24 * 3600)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resp
 
 
 # ---------------------------------------------------------------- helpers
@@ -321,17 +365,22 @@ if __name__ == "__main__":
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
     DEMO = args.demo
+    PORT = args.port
     host = "0.0.0.0" if args.lan else "127.0.0.1"
     if args.lan:
         import socket
+        ACCESS_KEY = secrets.token_urlsafe(16)
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             s.connect(("10.255.255.255", 1))
-            print(f"\n  On your phone, open:  http://{s.getsockname()[0]}:{args.port}\n")
+            LAN_IP = s.getsockname()[0]
         except Exception:
             pass
         finally:
             s.close()
+        if LAN_IP:
+            print(f"\n  On your phone, open:  http://{LAN_IP}:{args.port}/?key={ACCESS_KEY}")
+            print("  Only devices with this link can use Swan (and your Instagram login). It changes every start.\n")
     if not args.no_browser:
         webbrowser.open(f"http://127.0.0.1:{args.port}")
     app.run(host=host, port=args.port, debug=False, threaded=True)
