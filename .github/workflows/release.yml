@@ -1,0 +1,40 @@
+name: Publish releases
+
+# Publishes a GitHub release for every APK in dist/ that doesn't have one yet.
+# The APK is built and signed locally (the signing key never leaves the owner's machine);
+# release notes come from that version's section in CHANGELOG.md.
+on:
+  push:
+    branches: [main]
+    paths: ["dist/**", "CHANGELOG.md", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create missing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          # Oldest first, so the newest ends up marked "Latest".
+          for apk in $(ls dist/Swan-v*.apk | sort -V); do
+            ver=$(basename "$apk" .apk | sed 's/^Swan-//')   # e.g. v2.3.0
+            if gh release view "$ver" >/dev/null 2>&1; then
+              echo "$ver already released"; continue
+            fi
+            # Notes: the lines under "## vX.Y.Z" up to the next "## " heading.
+            awk -v v="## $ver" '
+              index($0, v) == 1 { on = 1; next }
+              on && /^## / { exit }
+              on { print }
+            ' CHANGELOG.md > notes.md
+            printf '\n### Install\nDownload **%s** below and open it on your Android phone (Android 10+). Swan also offers it as an in-app update.\n' "$(basename "$apk")" >> notes.md
+            gh release create "$ver" "$apk" --target "$GITHUB_SHA" --title "Swan $ver" --notes-file notes.md --latest
+          done
