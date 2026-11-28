@@ -2,6 +2,12 @@ package com.shankumar.swan.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.shankumar.swan.R
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -106,6 +112,15 @@ val DarkPalette = SwanPalette(
     ok = Color(0xFF6FE3A8),
 )
 
+/** Plus Jakarta Sans: soft, rounded geometric type that suits the clay look. */
+val Jakarta = FontFamily(
+    Font(R.font.jakarta_regular, FontWeight.Normal),
+    Font(R.font.jakarta_medium, FontWeight.Medium),
+    Font(R.font.jakarta_semibold, FontWeight.SemiBold),
+    Font(R.font.jakarta_bold, FontWeight.Bold),
+    Font(R.font.jakarta_extrabold, FontWeight.ExtraBold),
+)
+
 val LocalPalette = staticCompositionLocalOf { LightPalette }
 
 @Composable
@@ -114,6 +129,8 @@ fun SwanTheme(content: @Composable () -> Unit) {
     val scheme = if (p.dark) darkColorScheme(primary = p.accentA, surface = p.clay, onSurface = p.ink)
                  else lightColorScheme(primary = p.accentA, surface = p.clay, onSurface = p.ink)
     CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme) {
+            ProvideTextStyle(TextStyle(fontFamily = Jakarta, color = p.ink), content = content)
+        }
     }
 }

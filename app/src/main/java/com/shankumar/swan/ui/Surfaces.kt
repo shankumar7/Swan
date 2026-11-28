@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.geometry.Offset
@@ -81,6 +82,16 @@ fun ClaySurface(
     Box(modifier, propagateMinConstraints = true) {
         // The clay body is drawn as its own layer so its shading always sits under the content.
         Box(Modifier.matchParentSize().clayLayer(shape, fill ?: SolidColor(p.clay), p, depth))
+        // A soft glossy sheen across the top, like light catching inflated clay.
+        Box(Modifier.matchParentSize().clip(shape).drawBehind {
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (p.dark) 0.07f else 0.32f),
+                    0.5f to Color.White.copy(alpha = 0f),
+                ),
+                size = size.copy(height = size.height * 0.6f),
+            )
+        })
         Box(Modifier.clip(shape), content = content)
     }
 }

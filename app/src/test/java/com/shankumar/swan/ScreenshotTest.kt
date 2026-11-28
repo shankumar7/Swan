@@ -101,6 +101,17 @@ class ScreenshotTest {
         error = "Stories need you to log in. Tap the account button at the top.", needsLogin = true,
     )
 
+    private val update = UiState(
+        user = "shan.k",
+        update = com.shankumar.swan.ui.UpdateState.Available(
+            com.shankumar.swan.data.UpdateInfo(
+                "2.3.0", "### Added\n- Faster story loading\n- Swipe between items in preview\n- Bug fixes", "https://x/a.apk", "Swan-v2.3.0.apk", 4_400_000,
+            )
+        ),
+    )
+
+    @Test fun updateLight() = shoot("update", false, update)
+    @Test fun updateDark() = shoot("update", true, update)
     @Test fun homeLight() = shoot("home", false, home)
     @Test fun homeDark() = shoot("home", true, home)
     @Test fun resultsLight() = shoot("results", false, loaded)

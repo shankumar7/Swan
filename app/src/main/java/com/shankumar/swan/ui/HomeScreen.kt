@@ -113,6 +113,8 @@ fun HomeScreen(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var accountOpen by remember { mutableStateOf(false) }
+    var aboutOpen by remember { mutableStateOf(false) }
+    val showBanner = state.update.info != null && !state.updateBannerHidden
 
     Box(Modifier.fillMaxSize()) {
         AnimatedBackdrop(Modifier.fillMaxSize().hazeSource(haze))
@@ -121,11 +123,23 @@ fun HomeScreen(
             columns = GridCells.Adaptive(158.dp),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = top + 14.dp, bottom = bottom + 96.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             full("top") {
-                TopBar(user = state.user, onAccount = { if (state.user == null) onLogin() else accountOpen = true })
+                TopBar(
+                    user = state.user,
+                    updateReady = state.update.info != null,
+                    onAccount = { if (state.user == null) onLogin() else accountOpen = true },
+                    onAbout = { aboutOpen = true },
+                )
+            }
+            full("update") {
+                AnimatedVisibility(
+                    visible = showBanner,
+                    enter = fadeIn(tween(250)) + expandVertically(spring(dampingRatio = 0.8f, stiffness = 300f)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(220)),
+                ) { Box(Modifier.padding(bottom = 16.dp)) { UpdateBanner(haze, state.update, vm) } }
             }
             full("hero") {
                 Hero(
@@ -146,7 +160,7 @@ fun HomeScreen(
                     enter = fadeIn(tween(220)) + expandVertically(spring(dampingRatio = 0.8f, stiffness = 300f)),
                     exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
                 ) {
-                    ErrorCard(haze, state.error.orEmpty(), state.needsLogin, onLogin = onLogin, onRetry = { vm.fetch() })
+                    Box(Modifier.padding(bottom = 16.dp)) { ErrorCard(haze, state.error.orEmpty(), state.needsLogin, onLogin = onLogin, onRetry = { vm.fetch() }) }
                 }
             }
 
@@ -189,6 +203,10 @@ fun HomeScreen(
         }
     }
 
+    if (aboutOpen) {
+        AboutDialog(update = state.update, vm = vm, onDismiss = { aboutOpen = false })
+    }
+
     if (accountOpen) {
         AccountDialog(user = state.user.orEmpty(), onLogout = { accountOpen = false; vm.logout() }, onDismiss = { accountOpen = false })
     }
@@ -200,12 +218,21 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.full(key: String
 /* ----------------------------------------------------------------- top bar */
 
 @Composable
-private fun TopBar(user: String?, onAccount: () -> Unit) {
+private fun TopBar(user: String?, updateReady: Boolean, onAccount: () -> Unit, onAbout: () -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        ClaySurface(shape = RoundedCornerShape(16.dp), fill = SolidColor(Charcoal), depth = 10.dp) {
-            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.logo_mark), "Swan", Modifier.size(30.dp))
+    Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            ClaySurface(Modifier.squishClickable(onClick = onAbout), shape = RoundedCornerShape(16.dp), fill = SolidColor(Charcoal), depth = 10.dp) {
+                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                    Image(painterResource(R.drawable.logo_mark), "About Swan and updates", Modifier.size(30.dp))
+                }
+            }
+            // A small badge on the logo when an update is waiting.
+            androidx.compose.animation.AnimatedVisibility(
+                updateReady, Modifier.align(Alignment.TopEnd).padding(top = 0.dp),
+                enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = 400f)), exit = scaleOut(),
+            ) {
+                Box(Modifier.size(14.dp).background(p.bgTop, CircleShape).padding(2.5.dp).background(p.ok, CircleShape))
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -234,10 +261,13 @@ private fun TopBar(user: String?, onAccount: () -> Unit) {
 private fun Hero(haze: HazeState, state: UiState, onInput: (String) -> Unit, onFetch: () -> Unit, onPaste: () -> Unit) {
     val p = LocalPalette.current
     val detected = remember(state.input) { LinkParser.detect(state.input) }
-    GlassPanel(haze, Modifier.fillMaxWidth()) {
+    GlassPanel(haze, Modifier.padding(bottom = 16.dp).fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Eyebrow(Modifier.entrance(0))
+            Spacer(Modifier.height(16.dp))
             Text(
-                buildAnnotatedString {
+                modifier = Modifier.entrance(1),
+                text = buildAnnotatedString {
                     append("Save ")
                     withStyle(SpanStyle(brush = p.accentText)) { append("reels, posts") }
                     append("\n& stories")
@@ -247,22 +277,39 @@ private fun Hero(haze: HazeState, state: UiState, onInput: (String) -> Unit, onF
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                "Paste a link, or share straight from Instagram.",
+                modifier = Modifier.entrance(2),
+                text = "Paste a link, or share straight from Instagram.",
                 color = p.inkDim, fontSize = 14.sp, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(22.dp))
-            LinkField(state.input, onInput, onGo = onFetch)
+            LinkField(state.input, onInput, onGo = onFetch, modifier = Modifier.entrance(3))
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().entrance(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ClayButton("Paste", Modifier.weight(1f), icon = Icons.Rounded.ContentPaste, primary = false, onClick = onPaste)
                 ClayButton("Fetch", Modifier.weight(1.5f), icon = Icons.Rounded.Search, loading = state.loading, onClick = onFetch)
             }
             Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.entrance(5), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ClayChip("Post", detected == LinkKind.POST)
                 ClayChip("Reel", detected == LinkKind.REEL)
                 ClayChip("Story", detected == LinkKind.STORY)
             }
+        }
+    }
+}
+
+/** Small clay pill above the headline with a softly breathing status light. */
+@Composable
+private fun Eyebrow(modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val glow by rememberInfiniteTransition(label = "eyebrow").animateFloat(
+        0.35f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "glow",
+    )
+    ClaySurface(modifier, shape = CircleShape, depth = 7.dp) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).graphicsLayer { alpha = glow }.background(p.ok, CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text("Instagram saver", color = p.inkDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
         }
     }
 }
@@ -351,7 +398,7 @@ private fun ResultHeader(
     haze: HazeState, owner: String, caption: String, kind: LinkKind, count: Int, state: UiState, onSaveAll: () -> Unit,
 ) {
     val p = LocalPalette.current
-    GlassPanel(haze, Modifier.fillMaxWidth().entrance(0), shape = RoundedCornerShape(28.dp)) {
+    GlassPanel(haze, Modifier.padding(bottom = 16.dp).fillMaxWidth().entrance(0), shape = RoundedCornerShape(28.dp)) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(50.dp).background(p.ring, CircleShape).padding(2.5.dp)) {
@@ -404,7 +451,7 @@ private fun Modifier.entrance(index: Int): Modifier {
 @Composable
 private fun MediaTile(index: Int, item: MediaItem, total: Int, save: SaveState, onSave: () -> Unit, onOpen: () -> Unit) {
     val p = LocalPalette.current
-    ClaySurface(Modifier.fillMaxWidth().entrance(index + 1), shape = RoundedCornerShape(28.dp), depth = 14.dp) {
+    ClaySurface(Modifier.padding(bottom = 16.dp).fillMaxWidth().entrance(index + 1), shape = RoundedCornerShape(28.dp), depth = 14.dp) {
         Column(Modifier.padding(8.dp)) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(4f / 5f).clip(RoundedCornerShape(21.dp))
@@ -467,7 +514,7 @@ private fun SkeletonTile(index: Int) {
     val shimmer by rememberInfiniteTransition(label = "sk").animateFloat(
         0.35f, 0.85f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "a",
     )
-    ClaySurface(Modifier.fillMaxWidth().entrance(index), shape = RoundedCornerShape(28.dp), depth = 12.dp) {
+    ClaySurface(Modifier.padding(bottom = 16.dp).fillMaxWidth().entrance(index), shape = RoundedCornerShape(28.dp), depth = 12.dp) {
         Column(Modifier.padding(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(4f / 5f).clip(RoundedCornerShape(21.dp))
                 .graphicsLayer { alpha = shimmer }.background(p.clayDeep))

@@ -139,7 +139,7 @@ fun LinkField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(color = p.ink, fontSize = 15.sp),
+                textStyle = TextStyle(color = p.ink, fontSize = 15.sp, fontFamily = Jakarta, fontWeight = FontWeight.Medium),
                 cursorBrush = SolidColor(p.accentA),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onGo = { onGo() }),
