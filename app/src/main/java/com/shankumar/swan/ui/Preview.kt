@@ -55,7 +55,7 @@ fun PreviewDialog(item: MediaItem, save: SaveState, onSave: () -> Unit, onDismis
 
             Box(
                 Modifier.align(Alignment.TopEnd).padding(insets).padding(14.dp).size(46.dp)
-                    .background(Color.White.copy(alpha = 0.16f), CircleShape).squishClickable(onClick = onDismiss),
+                    .background(Color.White.copy(alpha = 0.16f), CircleShape).pressable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
 
@@ -66,8 +66,8 @@ fun PreviewDialog(item: MediaItem, save: SaveState, onSave: () -> Unit, onDismis
                         Spacer(Modifier.size(8.dp))
                         Text("Saved to your gallery", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
-                    is SaveState.Running -> ClayProgress(save.progress, Modifier.padding(vertical = 22.dp))
-                    else -> ClayButton("Save to gallery", Modifier.fillMaxWidth(), icon = Icons.Rounded.Download, onClick = onSave)
+                    is SaveState.Running -> ThinProgress(save.progress, Modifier.padding(vertical = 24.dp))
+                    else -> SwanButton("Save to gallery", Modifier.fillMaxWidth(), icon = Icons.Rounded.Download, onClick = onSave)
                 }
             }
         }

@@ -50,12 +50,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.shankumar.swan.data.Instagram
-import com.shankumar.swan.ui.AnimatedBackdrop
-import com.shankumar.swan.ui.ClayProgress
-import com.shankumar.swan.ui.ClaySurface
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import com.shankumar.swan.ui.ThinProgress
 import com.shankumar.swan.ui.LocalPalette
 import com.shankumar.swan.ui.SwanTheme
-import com.shankumar.swan.ui.squishClickable
+import com.shankumar.swan.ui.pressable
 
 /**
  * Shows Instagram's real login page. Instagram handles the password, 2FA and any
@@ -79,15 +79,13 @@ class LoginActivity : ComponentActivity() {
 
                 BackHandler { if (webView?.canGoBack() == true) webView?.goBack() else finish() }
 
-                Box(Modifier.fillMaxSize()) {
-                    AnimatedBackdrop(Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(p.bg)) {
                     Column(Modifier.fillMaxSize().padding(top = top + 10.dp, bottom = bottom + 12.dp)) {
                         Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            ClaySurface(Modifier.squishClickable { finish() }, shape = CircleShape, depth = 10.dp) {
-                                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = p.ink)
-                                }
-                            }
+                            Box(
+                                Modifier.size(42.dp).pressable { finish() }.background(p.surface, CircleShape).border(1.dp, p.hairline, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = p.ink, modifier = Modifier.size(20.dp)) }
                             Spacer(Modifier.width(14.dp))
                             Column {
                                 Text("Log in to Instagram", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -100,14 +98,15 @@ class LoginActivity : ComponentActivity() {
                         }
                         Spacer(Modifier.height(14.dp))
                         AnimatedVisibility(loading, enter = fadeIn(), exit = fadeOut()) {
-                            ClayProgress(progress, Modifier.padding(horizontal = 28.dp, vertical = 4.dp))
+                            ThinProgress(progress, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                         }
-                        ClaySurface(
-                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxSize(),
-                            shape = RoundedCornerShape(30.dp), depth = 16.dp,
+                        Box(
+                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxSize()
+                                .clip(RoundedCornerShape(22.dp)).background(p.surface, RoundedCornerShape(22.dp))
+                                .border(1.dp, p.hairline, RoundedCornerShape(22.dp)),
                         ) {
                             AndroidView(
-                                modifier = Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(25.dp)),
+                                modifier = Modifier.fillMaxSize().padding(1.dp).clip(RoundedCornerShape(21.dp)),
                                 factory = { ctx ->
                                     WebView(ctx).apply {
                                         settings.javaScriptEnabled = true
