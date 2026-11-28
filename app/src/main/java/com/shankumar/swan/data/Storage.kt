@@ -17,6 +17,7 @@ object Downloader {
     const val FOLDER = "Swan"
 
     suspend fun save(context: Context, item: MediaItem, onProgress: (Float) -> Unit): Uri = withContext(Dispatchers.IO) {
+        if (!Instagram.isCdnUrl(item.url)) throw IOException("Refusing to download from an unexpected address")
         val isVideo = item.kind == MediaKind.VIDEO
         val resolver = context.contentResolver
         val collection = if (isVideo) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -30,8 +31,8 @@ object Downloader {
         }
         val uri = resolver.insert(collection, values) ?: throw IOException("Couldn't create the file")
         try {
-            val req = Request.Builder().url(item.url).header("Referer", "${Instagram.BASE}/").build()
-            Instagram.http.newCall(req).execute().use { r ->
+            // The CDN client sends no cookies, so downloads never involve the account.
+            Instagram.cdn.newCall(Request.Builder().url(item.url).build()).execute().use { r ->
                 if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                 val body = r.body ?: throw IOException("Empty response")
                 val total = body.contentLength()

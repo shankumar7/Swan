@@ -1,6 +1,10 @@
 package com.shankumar.swan.data
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebStorage
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
@@ -14,153 +18,263 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-/** Shares cookies with the WebView, so logging in on the login screen logs in the API client too. */
+/** Shares cookies with the login WebView, so the account client is logged in exactly as the browser is. */
 private class WebViewCookieJar : CookieJar {
     private val cm get() = CookieManager.getInstance()
-
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         cookies.forEach { cm.setCookie(url.toString(), it.toString()) }
         cm.flush()
     }
-
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val raw = cm.getCookie(url.toString()) ?: return emptyList()
         return raw.split(";").mapNotNull { Cookie.parse(url, it.trim()) }
     }
 }
 
+/** Throwaway in-memory cookies for logged-out requests; never touches the account's cookies. */
+private class MemoryCookieJar : CookieJar {
+    private val store = ConcurrentHashMap<String, Cookie>()
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        cookies.forEach { store["${it.domain}|${it.name}"] = it }
+    }
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val now = System.currentTimeMillis()
+        store.values.removeIf { it.expiresAt < now }
+        return store.values.filter { it.matches(url) }
+    }
+    fun get(name: String) = store.values.firstOrNull { it.name == name }?.value
+}
+
 /**
  * Talks to Instagram's web API. Posts, reels and stories all come back in the same
  * "v1 media" JSON shape, so one parser handles everything.
+ *
+ * Account safety rules:
+ *  - Public posts and reels are fetched logged out first; the account is used only when needed.
+ *  - Logged-in requests look exactly like the login browser: same user agent, same cookies.
+ *  - Logged-in requests are spaced out, and when Instagram pushes back (rate limit, checkpoint)
+ *    Swan stops using the account for a cooldown period instead of retrying.
+ *  - Results are cached briefly so repeating a link doesn't repeat the requests.
  */
 object Instagram {
     const val BASE = "https://www.instagram.com"
-    const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+    private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val APP_ID = "936619743392459"
+    private const val APP_ID_DESKTOP = "936619743392459"   // instagram.com on desktop
+    private const val APP_ID_MOBILE = "1217981644879628"   // instagram.com in a mobile browser
     private const val DOC_ID_POST = "27128499623469141"
-    private const val LOGIN_MSG = "Instagram wants you to log in first. Tap the account button at the top."
+    private const val LOGIN_MSG = "Instagram wants you to log in for this. Tap the account button at the top."
 
-    val http: OkHttpClient = OkHttpClient.Builder()
-        .cookieJar(WebViewCookieJar())
+    private const val MIN_ACCOUNT_GAP_MS = 2_500L
+    private const val COOLDOWN_RATE_LIMIT_MS = 15 * 60_000L
+    private const val COOLDOWN_CHECKPOINT_MS = 60 * 60_000L
+    private const val CACHE_MS = 15 * 60_000L
+
+    private lateinit var prefs: SharedPreferences
+    /** The phone's real WebView user agent, used by both the login page and logged-in API calls. */
+    private var deviceUa: String = DESKTOP_UA
+
+    fun init(context: Context) {
+        prefs = context.getSharedPreferences("swan_account", Context.MODE_PRIVATE)
+        deviceUa = runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault(DESKTOP_UA)
+    }
+
+    /** For Instagram's CDN only (thumbnails, downloads, video). Carries no cookies at all. */
+    val cdn: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->
-            val req = chain.request()
-            chain.proceed(if (req.header("User-Agent") == null) req.newBuilder().header("User-Agent", UA).build() else req)
+            chain.proceed(chain.request().newBuilder().header("User-Agent", deviceUa).header("Referer", "$BASE/").build())
         }
         .build()
 
-    fun cookie(name: String): String? =
+    private val anonCookies = MemoryCookieJar()
+    private val anon: OkHttpClient = cdn.newBuilder()
+        .cookieJar(anonCookies)
+        .apply { interceptors().clear() }
+        .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", DESKTOP_UA).build()) }
+        .build()
+
+    private val account: OkHttpClient = cdn.newBuilder()
+        .cookieJar(WebViewCookieJar())
+        .apply { interceptors().clear() }
+        .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", deviceUa).build()) }
+        .build()
+
+    private fun accountCookie(name: String): String? =
         CookieManager.getInstance().getCookie(BASE)
             ?.split(";")?.map { it.trim() }
             ?.firstOrNull { it.startsWith("$name=") }
             ?.substringAfter("=")?.takeIf { it.isNotEmpty() && it != "\"\"" }
 
-    val isLoggedIn: Boolean get() = cookie("sessionid") != null
+    val isLoggedIn: Boolean get() = accountCookie("sessionid") != null
+
+    /** Saved at login, so showing it never costs a request. */
+    val savedUsername: String? get() = if (isLoggedIn) prefs.getString("username", null) ?: "Logged in" else null
+
+    /** Called once after the login page reports success. */
+    fun onLoggedIn(): String {
+        val name = runCatching {
+            accountGet("$BASE/api/v1/accounts/edit/web_form_data/")
+                .optJSONObject("form_data")?.optString("username")?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+        prefs.edit().putString("username", name).apply()
+        return name ?: "Logged in"
+    }
 
     fun logout() {
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
+        WebStorage.getInstance().deleteAllData()
+        prefs.edit().clear().apply()
+        cache.clear()
+    }
+
+    // ------------------------------------------------------------------ cache, pacing, cooldown
+
+    private data class Cached(val at: Long, val result: FetchResult)
+    private val cache = ConcurrentHashMap<String, Cached>()
+    private var lastAccountCall = 0L
+
+    private fun cooldownLeftMs(): Long = (prefs.getLong("cooldown_until", 0) - System.currentTimeMillis()).coerceAtLeast(0)
+
+    private fun startCooldown(ms: Long) {
+        prefs.edit().putLong("cooldown_until", System.currentTimeMillis() + ms).apply()
+    }
+
+    /** Refuses account requests during a cooldown, and spaces the rest out. */
+    @Synchronized
+    private fun paceAccount() {
+        val left = cooldownLeftMs()
+        if (left > 0) {
+            val mins = (left / 60_000) + 1
+            throw SwanException(
+                "Instagram asked Swan to slow down, so your account is resting for about $mins more minute${if (mins == 1L) "" else "s"}. " +
+                    "This protects your account. Public posts and reels still work."
+            )
+        }
+        val wait = lastAccountCall + MIN_ACCOUNT_GAP_MS - System.currentTimeMillis()
+        if (wait > 0) Thread.sleep(wait)
+        lastAccountCall = System.currentTimeMillis()
     }
 
     // ------------------------------------------------------------------ public API
 
-    fun fetch(input: String): FetchResult = when (val link = LinkParser.parse(LinkParser.extractLink(input))) {
-        is ParsedLink.Post -> fetchPost(link.shortcode, if (link.isReel) LinkKind.REEL else LinkKind.POST)
-        is ParsedLink.Story -> fetchStories(link.username, link.storyId)
-        is ParsedLink.Share -> {
-            val resolved = resolveRedirect(link.url)
-            if (resolved.contains("/share/")) throw SwanException("Couldn't open that share link.")
-            fetch(resolved)
+    fun fetch(input: String): FetchResult {
+        val link = LinkParser.parse(LinkParser.extractLink(input))
+        val key = when (link) {
+            is ParsedLink.Post -> "p:${link.shortcode}"
+            is ParsedLink.Story -> "s:${link.username.lowercase()}:${link.storyId}"
+            is ParsedLink.Share -> null
         }
-    }
-
-    /** The logged-in account's username, or null when not logged in. */
-    fun currentUsername(): String? {
-        if (!isLoggedIn) return null
-        return runCatching {
-            getJson("$BASE/api/v1/accounts/edit/web_form_data/")
-                .optJSONObject("form_data")?.optString("username")?.takeIf { it.isNotBlank() }
-        }.getOrNull() ?: "Logged in"
+        key?.let { k -> cache[k]?.takeIf { System.currentTimeMillis() - it.at < CACHE_MS }?.let { return it.result } }
+        val result = when (link) {
+            is ParsedLink.Post -> fetchPost(link.shortcode, if (link.isReel) LinkKind.REEL else LinkKind.POST)
+            is ParsedLink.Story -> fetchStories(link.username, link.storyId)
+            is ParsedLink.Share -> {
+                val resolved = resolveShareLink(link.url)
+                return fetch(resolved)
+            }
+        }
+        key?.let { cache[it] = Cached(System.currentTimeMillis(), result) }
+        return result
     }
 
     // ------------------------------------------------------------------ posts & reels
 
     private fun fetchPost(shortcode: String, kind: LinkKind): FetchResult {
-        var firstError: SwanException? = null
-        if (isLoggedIn) {
-            try {
-                val json = getJson("$BASE/api/v1/media/${mediaId(shortcode)}/info/")
-                val item = json.optJSONArray("items")?.optJSONObject(0)
-                if (item != null) return parseMedia(item, kind)
-            } catch (e: SwanException) {
-                firstError = e
-            }
-        }
-        val items = try {
-            graphqlPost(shortcode)
+        // 1) Logged out: no account involved at all.
+        val anonError: SwanException = try {
+            anonGraphqlPost(shortcode)?.let { return parseMedia(it, kind) }
+            SwanException(if (isLoggedIn) "Post not found." else
+                "Post not found. It may be deleted, or from a private account (log in to see posts from accounts you follow).",
+                needsLogin = !isLoggedIn)
         } catch (e: SwanException) {
-            throw firstError?.takeIf { !it.needsLogin } ?: e
+            e
         }
-        val item = items?.optJSONObject(0)
-            ?: throw firstError ?: SwanException(
-                if (isLoggedIn) "Post not found. It may be deleted, or from a private account you don't follow." else LOGIN_MSG,
-                needsLogin = !isLoggedIn,
-            )
+        if (!isLoggedIn) throw anonError
+
+        // 2) With the account, only when the logged-out route couldn't get it.
+        val item = try {
+            accountGet("$BASE/api/v1/media/${mediaId(shortcode)}/info/").optJSONArray("items")?.optJSONObject(0)
+        } catch (e: SwanException) {
+            if (e.message?.contains("slow down") == true) throw e
+            null
+        } ?: accountGraphqlPost(shortcode)
+            ?: throw SwanException("Post not found. It may be deleted, or from a private account you don't follow.")
         return parseMedia(item, kind)
     }
 
-    private fun graphqlPost(shortcode: String): JSONArray? {
-        val variables = JSONObject()
-            .put("shortcode", shortcode)
-            .put("__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider", false)
-            .toString()
+    private fun postVariables(shortcode: String) = JSONObject()
+        .put("shortcode", shortcode)
+        .put("__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider", false)
+        .toString()
+
+    private fun anonGraphqlPost(shortcode: String): JSONObject? {
+        val (lsd, av) = webTokens()
         val form = FormBody.Builder()
-            .add("variables", variables)
+            .add("variables", postVariables(shortcode))
             .add("doc_id", DOC_ID_POST)
             .add("server_timestamps", "true")
-        val builder = Request.Builder()
-        if (isLoggedIn) {
-            builder.url("$BASE/graphql/query")
-        } else {
-            // Logged out, the web app queries api/graphql with tokens from its start page.
-            val (lsd, av) = webTokens()
-            form.add("lsd", lsd)
-            av?.let { form.add("av", it) }
-            builder.url("$BASE/api/graphql")
-                .header("X-FB-LSD", lsd)
-                .header("Sec-Fetch-Dest", "empty")
-                .header("Sec-Fetch-Mode", "cors")
-                .header("Sec-Fetch-Site", "same-origin")
-        }
-        val json = execJson(builder.igHeaders().post(form.build()).build())
-        return json.optJSONObject("data")
-            ?.optJSONObject("xdt_api__v1__media__shortcode__web_info")
-            ?.optJSONArray("items")
+            .add("lsd", lsd)
+        av?.let { form.add("av", it) }
+        val req = Request.Builder().url("$BASE/api/graphql")
+            .igHeaders(APP_ID_DESKTOP, anonCookies.get("csrftoken"))
+            .header("X-FB-LSD", lsd)
+            .header("Sec-Fetch-Dest", "empty")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Site", "same-origin")
+            .post(form.build()).build()
+        return execJson(anon, req, isAccount = false)
+            .optJSONObject("data")?.optJSONObject("xdt_api__v1__media__shortcode__web_info")
+            ?.optJSONArray("items")?.optJSONObject(0)
     }
 
+    private fun accountGraphqlPost(shortcode: String): JSONObject? {
+        paceAccount()
+        val form = FormBody.Builder()
+            .add("variables", postVariables(shortcode))
+            .add("doc_id", DOC_ID_POST)
+            .add("server_timestamps", "true")
+            .build()
+        val req = Request.Builder().url("$BASE/graphql/query").igHeaders(APP_ID_MOBILE, accountCookie("csrftoken")).post(form).build()
+        return execJson(account, req, isAccount = true)
+            .optJSONObject("data")?.optJSONObject("xdt_api__v1__media__shortcode__web_info")
+            ?.optJSONArray("items")?.optJSONObject(0)
+    }
+
+    private var tokens: Pair<String, String?>? = null
+    private var tokensAt = 0L
+
+    /** The logged-out web app's page tokens, reused for a while instead of reloading the page every time. */
+    @Synchronized
     private fun webTokens(): Pair<String, String?> {
-        val html = http.newCall(
+        tokens?.takeIf { System.currentTimeMillis() - tokensAt < 10 * 60_000L }?.let { return it }
+        val html = anon.newCall(
             Request.Builder().url("$BASE/").header("Accept", "text/html").header("Accept-Language", "en-US,en;q=0.9").build()
-        ).execute().use { it.body?.string().orEmpty() }
+        ).execute().use { r ->
+            if (r.code == 429) throw SwanException("Instagram is rate-limiting this network. Wait a few minutes and try again.")
+            r.body?.string().orEmpty()
+        }
         val lsd = Regex(""""LSD",\[],\{[^{}]*"token":"([^"]+)"""").find(html)?.groupValues?.get(1)
             ?: throw SwanException(LOGIN_MSG, needsLogin = true)
         val av = Regex(""""IG_USER_EIMU":"?(\d+)""").find(html)?.groupValues?.get(1)
-        return lsd to av
+        return (lsd to av).also { tokens = it; tokensAt = System.currentTimeMillis() }
     }
 
     // ------------------------------------------------------------------ stories
 
     private fun fetchStories(username: String, storyId: String?): FetchResult {
         if (!isLoggedIn) throw SwanException("Stories need you to log in. Tap the account button at the top.", needsLogin = true)
-        val user = getJson("$BASE/api/v1/users/web_profile_info/?username=${URLEncoder.encode(username, "UTF-8")}")
+        val user = accountGet("$BASE/api/v1/users/web_profile_info/?username=${URLEncoder.encode(username, "UTF-8")}")
             .optJSONObject("data")?.optJSONObject("user")
             ?: throw SwanException("@$username doesn't exist.")
-        val id = user.optString("id")
-        val json = getJson("$BASE/api/v1/feed/reels_media/?reel_ids=$id")
+        val id = user.optString("id").takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
+            ?: throw SwanException("@$username doesn't exist.")
+        val json = accountGet("$BASE/api/v1/feed/reels_media/?reel_ids=$id")
         val reel = json.optJSONObject("reels")?.optJSONObject(id) ?: json.optJSONArray("reels_media")?.optJSONObject(0)
         val arr = reel?.optJSONArray("items")
         if (arr == null || arr.length() == 0) {
@@ -199,7 +313,7 @@ object Instagram {
     private fun versions(arr: JSONArray?): List<Version> =
         if (arr == null) emptyList()
         else (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-            .mapNotNull { o -> o.optString("url").takeIf { it.startsWith("http") }?.let { Version(it, o.optInt("width"), o.optInt("height")) } }
+            .mapNotNull { o -> o.optString("url").takeIf(::isCdnUrl)?.let { Version(it, o.optInt("width"), o.optInt("height")) } }
 
     private fun toItem(n: JSONObject, baseName: String): MediaItem? {
         val images = versions(n.optJSONObject("image_versions2")?.optJSONArray("candidates")).sortedBy { it.w }
@@ -208,57 +322,86 @@ object Instagram {
         // A ~640px thumbnail keeps the grid fast and light on data.
         val thumb = (images.firstOrNull { it.w >= 640 } ?: bestImage)?.url
         val bestVideo = videos.maxByOrNull { it.w.toLong() * it.h }
+        val name = safeFileName(baseName)
         return when {
-            bestVideo != null -> MediaItem(MediaKind.VIDEO, bestVideo.url, thumb ?: bestVideo.url, "$baseName.mp4", bestVideo.w, bestVideo.h)
-            bestImage != null -> MediaItem(MediaKind.IMAGE, bestImage.url, thumb ?: bestImage.url, "$baseName.jpg", bestImage.w, bestImage.h)
+            bestVideo != null -> MediaItem(MediaKind.VIDEO, bestVideo.url, thumb ?: bestVideo.url, "$name.mp4", bestVideo.w, bestVideo.h)
+            bestImage != null -> MediaItem(MediaKind.IMAGE, bestImage.url, thumb ?: bestImage.url, "$name.jpg", bestImage.w, bestImage.h)
             else -> null
         }
     }
 
+    /** Media must come from Instagram's own CDN over HTTPS; anything else in a response is ignored. */
+    fun isCdnUrl(url: String): Boolean {
+        val u = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val host = u.host?.lowercase() ?: return false
+        return u.scheme == "https" && (host.endsWith(".cdninstagram.com") || host.endsWith(".fbcdn.net"))
+    }
+
+    private fun safeFileName(s: String) = s.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "instagram" }
+
     // ------------------------------------------------------------------ http
 
-    private fun Request.Builder.igHeaders(): Request.Builder = apply {
+    private fun Request.Builder.igHeaders(appId: String, csrf: String?): Request.Builder = apply {
         header("Accept", "*/*")
         header("Accept-Language", "en-US,en;q=0.9")
-        header("X-IG-App-ID", APP_ID)
+        header("X-IG-App-ID", appId)
         header("X-Requested-With", "XMLHttpRequest")
         header("X-ASBD-ID", "129477")
         header("Origin", BASE)
         header("Referer", "$BASE/")
-        cookie("csrftoken")?.let { header("X-CSRFToken", it) }
+        csrf?.let { header("X-CSRFToken", it) }
     }
 
-    private fun getJson(url: String): JSONObject = execJson(Request.Builder().url(url).igHeaders().build())
+    private fun accountGet(url: String): JSONObject {
+        paceAccount()
+        return execJson(account, Request.Builder().url(url).igHeaders(APP_ID_MOBILE, accountCookie("csrftoken")).build(), isAccount = true)
+    }
 
-    private fun execJson(req: Request): JSONObject = http.newCall(req).execute().use { r ->
+    private fun execJson(client: OkHttpClient, req: Request, isAccount: Boolean): JSONObject = client.newCall(req).execute().use { r ->
         val body = r.body?.string().orEmpty()
+        val text = body.trimStart().removePrefix("for (;;);")
+        val json = if (text.startsWith("{")) runCatching { JSONObject(text) }.getOrNull() else null
+        val msg = json?.optString("message").orEmpty()
+
+        // Instagram pushing back: stop using the account for a while instead of retrying.
+        val checkpoint = msg.contains("checkpoint", true) || msg.contains("challenge", true) ||
+            json?.has("checkpoint_url") == true || msg.contains("feedback_required", true) || json?.optBoolean("spam") == true
+        val slowDown = r.code == 429 || msg.contains("wait a few minutes", true) || msg.contains("please wait", true)
+        if (checkpoint) {
+            if (isAccount) startCooldown(COOLDOWN_CHECKPOINT_MS)
+            throw SwanException(
+                "Instagram wants to verify your account. Open the Instagram app and complete any check there. " +
+                    "Swan will leave your account alone for an hour.",
+                needsLogin = false,
+            )
+        }
+        if (slowDown) {
+            if (isAccount) startCooldown(COOLDOWN_RATE_LIMIT_MS)
+            throw SwanException("Instagram is rate-limiting requests. Wait a few minutes and try again.")
+        }
         when {
             r.code == 404 -> throw SwanException("Not found. It may be deleted, or from a private account you don't follow.")
-            r.code == 429 -> throw SwanException("Instagram is rate-limiting you. Wait a few minutes and try again.")
-            r.code == 401 || r.code == 403 -> throw loginError()
-            !r.isSuccessful && !body.trimStart().startsWith("{") -> throw SwanException("Instagram returned an error (${r.code}). Try again.")
+            r.code == 401 || r.code == 403 -> throw loginError(isAccount)
+            json == null -> throw if (r.isSuccessful) loginError(isAccount) else SwanException("Instagram returned an error (${r.code}). Try again.")
         }
-        val text = body.trimStart().removePrefix("for (;;);")
-        if (!text.startsWith("{")) throw loginError()
-        val json = JSONObject(text)
-        if (json.optString("status") == "fail" || json.optBoolean("require_login")) {
-            val msg = json.optString("message")
-            if (json.optBoolean("require_login") || msg.contains("login", true)) throw SwanException(LOGIN_MSG, needsLogin = true)
-            if (msg.contains("checkpoint", true) || msg.contains("challenge", true))
-                throw SwanException("Instagram wants to verify your account. Open the Instagram app, then log in to Swan again.", needsLogin = true)
-            if (msg.contains("wait", true)) throw SwanException("Instagram is rate-limiting you. Wait a few minutes and try again.")
+        if (json!!.optString("status") == "fail" || json.optBoolean("require_login")) {
+            if (json.optBoolean("require_login") || msg.contains("login", true)) throw loginError(isAccount)
             throw SwanException(msg.ifBlank { "Instagram refused the request." })
         }
         json
     }
 
-    private fun loginError() = SwanException(
-        if (isLoggedIn) "Instagram didn't accept your login. It may have expired. Log in again." else LOGIN_MSG,
+    private fun loginError(isAccount: Boolean) = SwanException(
+        if (isAccount) "Instagram didn't accept your login. It may have expired. Log in again." else LOGIN_MSG,
         needsLogin = true,
     )
 
-    private fun resolveRedirect(url: String): String =
-        http.newCall(Request.Builder().url(url).header("Accept", "text/html").build()).execute().use { it.request.url.toString() }
+    /** instagram.com/share/… links redirect to the real post; follow them without the account. */
+    private fun resolveShareLink(url: String): String {
+        val final = anon.newCall(Request.Builder().url(url).header("Accept", "text/html").build()).execute().use { it.request.url }
+        if (!final.host.endsWith("instagram.com") || final.encodedPath.startsWith("/share/")) throw SwanException("Couldn't open that share link.")
+        return final.toString()
+    }
 
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 

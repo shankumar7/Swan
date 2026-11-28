@@ -31,10 +31,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         CookieManager.getInstance() // load the WebView cookie store on the main thread first
+        Instagram.init(this)
 
         SingletonImageLoader.setSafe { ctx ->
             ImageLoader.Builder(ctx)
-                .components { add(OkHttpNetworkFetcherFactory(callFactory = { Instagram.http })) }
+                .components { add(OkHttpNetworkFetcherFactory(callFactory = { Instagram.cdn })) }
                 .crossfade(260)
                 .build()
         }
@@ -65,7 +66,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(2_000) ?: return
         vm.fetch(text)
     }
 

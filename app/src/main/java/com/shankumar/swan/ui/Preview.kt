@@ -41,6 +41,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import com.shankumar.swan.data.Instagram
 import com.shankumar.swan.data.MediaItem
 import com.shankumar.swan.data.MediaKind
 
@@ -49,7 +50,7 @@ fun PreviewDialog(item: MediaItem, save: SaveState, onSave: () -> Unit, onDismis
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val insets = WindowInsets.safeDrawing.asPaddingValues()
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f))) {
-            if (item.kind == MediaKind.VIDEO) VideoPlayer(item.url, Modifier.fillMaxSize())
+            if (item.kind == MediaKind.VIDEO && Instagram.isCdnUrl(item.url)) VideoPlayer(item.url, Modifier.fillMaxSize())
             else AsyncImage(model = item.url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
 
             Box(

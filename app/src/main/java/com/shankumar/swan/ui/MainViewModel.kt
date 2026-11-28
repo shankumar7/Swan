@@ -67,6 +67,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     private var updateJob: Job? = null
 
     init {
+        Instagram.init(app)
         refreshUser()
         checkForUpdates(manual = false)
     }
@@ -103,8 +104,9 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         val n = _state.value.result?.items?.size ?: return
         saveAllJob?.cancel()
         saveAllJob = viewModelScope.launch {
-            var ok = 0
-            for (i in 0 until n) if (saveOne(i, announce = false)) ok++
+            for (i in 0 until n) saveOne(i, announce = false)
+            // Count from the final state, so items that were already saving count too.
+            val ok = _state.value.saves.count { it.value == SaveState.Done }
             toast(if (ok == n) "Saved all $n to your gallery" else "Saved $ok of $n")
         }
     }
@@ -139,9 +141,13 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         if (it.result == null) it else it.copy(saves = it.saves + (i to s))
     }
 
+    /** Reads the saved login; only right after logging in does it ask Instagram for the username, once. */
     fun refreshUser(retryAfterLogin: Boolean = false) {
         viewModelScope.launch {
-            val user = withContext(Dispatchers.IO) { runCatching { Instagram.currentUsername() }.getOrNull() }
+            val user = withContext(Dispatchers.IO) {
+                if (retryAfterLogin && Instagram.isLoggedIn) runCatching { Instagram.onLoggedIn() }.getOrNull()
+                else Instagram.savedUsername
+            }
             _state.update { it.copy(user = user) }
             if (retryAfterLogin && user != null) {
                 toast("Logged in as @$user")
