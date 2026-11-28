@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.0.0 — 2026-11-28
+
+Swan is now a native Android app (APK).
+
+### Added
+- Native Kotlin + Jetpack Compose app for Android 10+
+- New clay + glass design: puffy clay buttons, chips and tiles on frosted-glass panels over a slowly drifting colour backdrop
+- Spring-physics animations: squishy press feedback, staggered results entrance, animated save progress
+- Light and dark themes, following the system setting
+- Share → Swan from the Instagram app
+- In-app login on Instagram's own page (2FA supported)
+- Full-screen photo preview and video playback
+- Saves straight to the gallery (Pictures/Swan, Movies/Swan)
+- Swan logo as the app icon (adaptive and themed)
+
+### Changed
+- The Python web version moved to `web/`
+
 ## v1.0.0 — 2026-11-28
 
 ### Features

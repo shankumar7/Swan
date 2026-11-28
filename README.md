@@ -1,65 +1,68 @@
-<p align="center"><img src="static/logo.png" width="120" alt="Swan logo"></p>
+<p align="center"><img src="web/static/logo.png" width="110" alt="Swan logo"></p>
 
 <h1 align="center">Swan</h1>
-<p align="center">A personal Instagram downloader for posts, carousels, reels and stories, with a glassmorphism UI.</p>
+<p align="center">A personal Android app for saving Instagram posts, carousels, reels and stories.<br>Clay + glass design, smooth spring animations, light and dark themes.</p>
 
----
+<p align="center">
+  <img src="screenshots/home.png" width="240" alt="Home screen">
+  <img src="screenshots/results.png" width="240" alt="Results">
+  <img src="screenshots/results_dark.png" width="240" alt="Dark theme">
+</p>
 
-Swan runs on your own computer. Paste a link, preview everything in it, and save one item or all of them.
+## Features
 
-| Paste | Downloads |
+- **Posts and carousels:** every photo and video in a post, in full resolution
+- **Reels**
+- **Stories:** paste a story link or `@username` (needs login)
+- **Share → Swan:** share any post or reel from the Instagram app and it loads instantly
+- Preview photos and play videos before saving, then save one item or **save all**
+- Files go to `Pictures/Swan` and `Movies/Swan`, so they show up in your gallery
+- Login happens on Instagram's own page inside the app, so 2FA and security checks work, and Swan never sees your password
+
+## Install
+
+1. Download `Swan-vX.Y.Z.apk` from the [Releases](../../releases) page onto your phone.
+2. Open it. If Android asks, allow installing apps from your browser or file manager.
+3. Needs Android 10 or newer.
+
+Updates install over the old version as long as they're signed with the same key.
+
+## Build it yourself
+
+Requirements: JDK 17+ and the Android SDK (platform 36). Then:
+
+```bash
+./gradlew assembleRelease
+```
+
+To sign release builds with your own key, create a `signing.properties` file in the project root (it's git-ignored):
+
+```properties
+storeFile=/path/to/swan-release.jks
+storePassword=...
+keyAlias=swan
+keyPassword=...
+```
+
+Without it, release builds are signed with the debug key.
+
+Screenshot tests render the real Compose UI on the JVM (Robolectric) into `screenshots/`:
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+## Project layout
+
+| Path | What |
 |---|---|
-| `instagram.com/p/…` | Photo, video or every slide of a carousel |
-| `instagram.com/reel/…` | The reel video |
-| `instagram.com/stories/user/…` or `@user` | That account's current stories (needs login) |
+| `app/src/main/java/.../data` | Instagram web API client, link parser, gallery downloader |
+| `app/src/main/java/.../ui` | Clay + glass design system, home screen, preview player |
+| `app/src/main/java/.../LoginActivity.kt` | Instagram login in a WebView |
+| `web/` | The original desktop version (Python + Flask), see `web/start.sh` |
 
-## Run it
+## Notes
 
-You need **Python 3.9+** ([python.org](https://www.python.org/downloads/)). On Windows, tick *Add Python to PATH* during install.
-
-**Windows:** double-click `start.bat`.
-
-**macOS / Linux:**
-
-```bash
-./start.sh
-```
-
-The first run installs everything into a local `.venv` folder. Your browser then opens at http://127.0.0.1:5000.
-
-### Use it from your phone
-
-```bash
-./start.sh --lan
-```
-
-(Windows: `start.bat --lan`.) The terminal prints an address like `http://192.168.1.20:5000`. Open it on your phone over the same Wi-Fi, then choose **Add to Home screen** to get the Swan icon.
-
-### Try the UI without Instagram
-
-```bash
-./start.sh --demo
-```
-
-## Logging in
-
-Instagram limits anonymous requests, and stories always need an account. Click the account button (top right) and log in with your own account. 2FA is supported.
-
-- Your password goes straight to Instagram. Swan keeps only Instaloader's session file on your computer, plus the username in `config.json`.
-- If the in-app login is refused (Instagram sometimes asks for a checkpoint), log in once from the terminal instead, then type your username in Swan:
-
-  ```bash
-  .venv/bin/instaloader --login YOUR_USERNAME
-  ```
-
-- Optional: put a Netscape-format `cookies.txt` exported from your browser in this folder, and the yt-dlp fallback will use it.
-
-Use a secondary account if you can. Instagram may challenge or temporarily restrict accounts that make a lot of automated requests.
-
-## When it stops working
-
-Instagram changes its internals often. The launchers upgrade `instaloader` and `yt-dlp` on every start, which fixes most breakages. If it still fails, wait a few hours (rate limits) or log in again.
-
-## Note
-
-This is for personal use. Downloading with automated tools is against Instagram's Terms of Use, and the content belongs to its creators. Don't repost other people's media without permission.
+- Instagram rate-limits heavy use. If you log in, a secondary account is safer.
+- Instagram changes its internal API from time to time; if fetching breaks, an update to the client is usually needed.
+- This is for personal use. Automated downloading is against Instagram's Terms of Use, and the content belongs to its creators.
