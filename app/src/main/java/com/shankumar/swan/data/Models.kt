@@ -44,6 +44,8 @@ object LinkParser {
     fun parse(input: String): ParsedLink {
         val text = input.trim()
         if (text.isEmpty()) throw SwanException("Paste an Instagram link first.")
+        // Share links ("/share/reel/<code>") carry a share code, not a post code: resolve them first.
+        share.find(text)?.let { return ParsedLink.Share(it.value) }
         post.find(text)?.let { m ->
             val type = m.groupValues[1].lowercase()
             return ParsedLink.Post(m.groupValues[2], isReel = type != "p")
@@ -51,7 +53,6 @@ object LinkParser {
         story.find(text)?.let { m ->
             return ParsedLink.Story(m.groupValues[1], m.groupValues[2].ifEmpty { null })
         }
-        share.find(text)?.let { return ParsedLink.Share(it.value) }
         username.matchEntire(text)?.let { return ParsedLink.Story(it.groupValues[1], null) }
         profile.find(text)?.let { m ->
             val name = m.groupValues[1]
