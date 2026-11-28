@@ -1,5 +1,31 @@
 # Changelog
 
+## v2.2.0 — 2026-11-28
+
+### Added
+- In-app updates: Swan checks GitHub releases on launch, downloads the new APK with progress and opens the installer
+- About & updates screen (tap the logo)
+- Plus Jakarta Sans typeface, glossy clay highlights, staggered hero animation
+
+### Account safety
+- Public posts and reels are now fetched logged out; your account is only used when it's actually needed (private posts, stories)
+- Logged-in requests use the same browser identity as the login page, instead of a mismatched desktop one
+- Logged-in requests are spaced out, and when Instagram says "slow down" or asks to verify, Swan pauses the account (15 min / 1 hour) instead of retrying
+- Results are cached for 15 minutes, so opening the same link again sends no requests
+- Your username is saved at login instead of being looked up on every launch
+- The login page no longer reveals Swan's package name to Instagram
+
+### Security
+- Media is only downloaded or played from Instagram's CDN over HTTPS; downloads never carry account cookies
+- Updates are only downloaded from GitHub, and installed only if the APK is Swan, newer, and signed with Swan's key
+- The login page can only navigate to Instagram and Meta; file access is disabled
+- Logging out also clears the login page's stored data
+- Web version: `--lan` mode now needs a per-start access link, login is only allowed on the computer itself, and cross-site/DNS-rebinding requests are blocked
+
+### Fixed
+- `instagram.com/share/…` links were mistaken for normal post links
+- "Save all" miscounted items that were already downloading
+
 ## v2.1.0 — 2026-11-28
 
 ### Changed
