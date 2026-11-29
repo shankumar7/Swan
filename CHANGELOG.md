@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.3.2 — 2026-11-29
+
+### Fixed
+- Login page freezing part-way: Swan now clears Instagram's cached web data before showing the login page, stops waiting after 25 seconds, and offers **Try desktop page** (Instagram's desktop login) when the mobile page won't load. Logged-in requests then use the same desktop identity
+
+### Added
+- **Details** under fetch errors and on the login error screen, showing exactly what Instagram returned at each step, to make problems easy to diagnose
+
 ## v2.3.1 — 2026-11-29
 
 ### Fixed
