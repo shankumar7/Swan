@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.3.3 — 2026-11-29
+
+### Fixed
+- Logged-out fetching: Swan now reads the post data that Instagram embeds in its pages in the current format (the same data its web app uses), with proper JSON parsing, instead of only the old embed format
+- Added a third logged-out route, the post's own page, tried before asking you to log in
+- When Instagram rate-limits logged-out requests from your network, the error now says so and suggests logging in
+
 ## v2.3.2 — 2026-11-29
 
 ### Fixed
