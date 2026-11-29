@@ -329,7 +329,7 @@ private fun InputCard(state: UiState, onInput: (String) -> Unit, onFetch: () -> 
             enter = fadeIn(tween(200)) + expandVertically(spring(dampingRatio = 0.9f, stiffness = 300f)),
             exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
         ) {
-            InlineError(state.error.orEmpty(), state.needsLogin, onLogin = onLogin, onRetry = onFetch)
+            InlineError(state.error.orEmpty(), state.needsLogin, state.errorDetails, onLogin = onLogin, onRetry = onFetch)
         }
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -340,8 +340,9 @@ private fun InputCard(state: UiState, onInput: (String) -> Unit, onFetch: () -> 
 }
 
 @Composable
-private fun InlineError(message: String, needsLogin: Boolean, onLogin: () -> Unit, onRetry: () -> Unit) {
+private fun InlineError(message: String, needsLogin: Boolean, details: List<String>, onLogin: () -> Unit, onRetry: () -> Unit) {
     val p = LocalPalette.current
+    var showDetails by remember { mutableStateOf(false) }
     Column(Modifier.padding(top = 14.dp).fillMaxWidth().background(p.dangerSoft, RoundedCornerShape(16.dp)).padding(16.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.size(32.dp).background(p.danger.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
@@ -352,6 +353,16 @@ private fun InlineError(message: String, needsLogin: Boolean, onLogin: () -> Uni
                 Text(if (needsLogin) "Login required" else "Couldn't fetch that", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(3.dp))
                 Text(message, color = p.inkDim, fontSize = 13.sp, lineHeight = 19.sp)
+                if (details.isNotEmpty()) {
+                    Text(
+                        if (showDetails) "Hide details" else "Details", color = p.ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(6.dp)).pressable(haptic = false) { showDetails = !showDetails }
+                            .padding(vertical = 4.dp),
+                    )
+                    AnimatedVisibility(showDetails) {
+                        Text(details.joinToString("\n") { "• $it" }, color = p.inkFaint, fontSize = 11.5.sp, lineHeight = 16.sp)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(14.dp))

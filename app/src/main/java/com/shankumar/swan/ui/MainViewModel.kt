@@ -47,6 +47,8 @@ data class UiState(
     val input: String = "",
     val loading: Boolean = false,
     val error: String? = null,
+    /** What each fetch step got back, shown under "Details" on errors. */
+    val errorDetails: List<String> = emptyList(),
     val needsLogin: Boolean = false,
     val result: FetchResult? = null,
     val saves: Map<Int, SaveState> = emptyMap(),
@@ -88,9 +90,10 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SwanException) {
-                _state.update { it.copy(loading = false, error = e.message, needsLogin = e.needsLogin) }
+                _state.update { it.copy(loading = false, error = e.message, needsLogin = e.needsLogin, errorDetails = Instagram.lastTrail) }
             } catch (e: IOException) {
-                _state.update { it.copy(loading = false, error = "Network problem. Check your connection and try again.") }
+                _state.update { it.copy(loading = false, error = "Network problem. Check your connection and try again.",
+                    errorDetails = Instagram.lastTrail + "${e.javaClass.simpleName}: ${e.message}") }
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = "Something went wrong: ${e.message ?: e::class.simpleName}") }
             }

@@ -107,7 +107,8 @@ class ScreenshotTest {
     )
     private val error = UiState(
         input = "@natgeo",
-        error = "Stories need you to log in. Tap the account button at the top.", needsLogin = true,
+        error = "Instagram didn't show this post to a logged-out visitor.", needsLogin = true,
+        errorDetails = listOf("Web query: no media (data: null)", "Embed page: no media data in page (42 KB)"),
     )
 
     private val update = UiState(
