@@ -73,13 +73,23 @@ object Instagram {
     private const val COOLDOWN_CHECKPOINT_MS = 60 * 60_000L
     private const val CACHE_MS = 15 * 60_000L
 
+    /**
+     * The phone's WebView user agent without its embedded-browser markers ("; wv" and "Version/4.0"),
+     * i.e. exactly what Chrome on this phone sends. Meta's login pages may refuse to render for
+     * user agents that announce an embedded WebView. Used by both the login page and API calls.
+     */
+    fun browserUa(webViewUa: String): String =
+        webViewUa.replace("; wv)", ")").replace(Regex("""Version/\d+(\.\d+)*\s*"""), "")
+
+    val userAgent: String get() = deviceUa
+
     private lateinit var prefs: SharedPreferences
     /** The phone's real WebView user agent, used by both the login page and logged-in API calls. */
     private var deviceUa: String = DESKTOP_UA
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("swan_account", Context.MODE_PRIVATE)
-        deviceUa = runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault(DESKTOP_UA)
+        deviceUa = runCatching { browserUa(WebSettings.getDefaultUserAgent(context)) }.getOrDefault(DESKTOP_UA)
     }
 
     /** For Instagram's CDN only (thumbnails, downloads, video). Carries no cookies at all. */
@@ -186,16 +196,28 @@ object Instagram {
     // ------------------------------------------------------------------ posts & reels
 
     private fun fetchPost(shortcode: String, kind: LinkKind): FetchResult {
-        // 1) Logged out: no account involved at all.
-        val anonError: SwanException = try {
+        // 1) Logged out: no account involved at all. First the web app's own query...
+        var anonError: SwanException? = try {
             anonGraphqlPost(shortcode)?.let { return parseMedia(it, kind) }
-            SwanException(if (isLoggedIn) "Post not found." else
-                "Post not found. It may be deleted, or from a private account (log in to see posts from accounts you follow).",
-                needsLogin = !isLoggedIn)
+            null
         } catch (e: SwanException) {
             e
         }
-        if (!isLoggedIn) throw anonError
+        // ...then the public embed page that websites use to show posts, which Instagram
+        // still serves logged out when it hides the post from the web app.
+        try {
+            embedPost(shortcode, kind)?.let { return it }
+        } catch (e: SwanException) {
+            if (anonError == null) anonError = e
+        }
+        if (!isLoggedIn) {
+            val e = anonError
+            throw if (e != null && !e.needsLogin) e else SwanException(
+                "Instagram didn't show this post to a logged-out visitor. That happens with private accounts, " +
+                    "and sometimes Instagram limits logged-out views on a network. Logging in usually fixes it.",
+                needsLogin = true,
+            )
+        }
 
         // 2) With the account, only when the logged-out route couldn't get it.
         val item = try {
@@ -244,6 +266,67 @@ object Instagram {
         return execJson(account, req, isAccount = true)
             .optJSONObject("data")?.optJSONObject("xdt_api__v1__media__shortcode__web_info")
             ?.optJSONArray("items")?.optJSONObject(0)
+    }
+
+    /** Reads a post from its public embed page (instagram.com/p/<code>/embed/captioned/). */
+    private fun embedPost(shortcode: String, kind: LinkKind): FetchResult? {
+        val html = anon.newCall(
+            Request.Builder().url("$BASE/p/$shortcode/embed/captioned/")
+                .header("Accept", "text/html").header("Accept-Language", "en-US,en;q=0.9")
+                .header("Referer", "https://www.google.com/").build()
+        ).execute().use { r ->
+            if (r.code == 429) throw SwanException("Instagram is rate-limiting this network. Wait a few minutes and try again.")
+            if (!r.isSuccessful) return null
+            r.body?.string().orEmpty()
+        }
+        val media = embedMedia(html) ?: return null
+        return parseLegacyNode(media, kind)
+    }
+
+    /** The embed page carries the post as JSON in one of two places, depending on its version. */
+    internal fun embedMedia(html: String): JSONObject? {
+        // Current pages: "contextJSON":"{...escaped JSON...}" with gql_data.shortcode_media.
+        Regex(""""contextJSON":"((?:\\.|[^"\\])*)"""").find(html)?.let { m ->
+            val ctx = runCatching { JSONObject(JSONObject("{\"v\":\"${m.groupValues[1]}\"}").getString("v")) }.getOrNull()
+            ctx?.optJSONObject("gql_data")?.optJSONObject("shortcode_media")?.let { return it }
+            ctx?.optJSONObject("context")?.optJSONObject("media")?.let { return it }
+        }
+        // Older pages: window.__additionalDataLoaded('extra', {...}).
+        Regex("""__additionalDataLoaded\('extra',\s*(\{.*?\})\);</script>""", RegexOption.DOT_MATCHES_ALL).find(html)?.let { m ->
+            runCatching { JSONObject(m.groupValues[1]) }.getOrNull()?.optJSONObject("shortcode_media")?.let { return it }
+        }
+        return null
+    }
+
+    /** Parses the older GraphQL "shortcode_media" shape used by embed pages. */
+    internal fun parseLegacyNode(m: JSONObject, kind: LinkKind): FetchResult? {
+        val owner = m.optJSONObject("owner")?.optString("username").orEmpty().ifBlank { "instagram" }
+        val code = m.optString("shortcode").ifBlank { "media" }
+        val caption = m.optJSONObject("edge_media_to_caption")?.optJSONArray("edges")
+            ?.optJSONObject(0)?.optJSONObject("node")?.optString("text").orEmpty()
+        val children = m.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
+        val nodes = if (children != null && children.length() > 0)
+            (0 until children.length()).mapNotNull { children.optJSONObject(it)?.optJSONObject("node") } else listOf(m)
+        val items = nodes.mapIndexedNotNull { i, n ->
+            val name = safeFileName("${owner}_$code" + if (nodes.size > 1) "_${i + 1}" else "")
+            val dims = n.optJSONObject("dimensions")
+            val w = dims?.optInt("width") ?: 0
+            val h = dims?.optInt("height") ?: 0
+            val display = n.optString("display_url").takeIf(::isCdnUrl)
+            val video = n.optString("video_url").takeIf(::isCdnUrl)
+            val isVideo = n.optBoolean("is_video") || n.optString("__typename").contains("Video")
+            when {
+                video != null -> MediaItem(MediaKind.VIDEO, video, display ?: video, "$name.mp4", w, h,
+                    n.optDouble("video_duration", 0.0).takeIf { it > 0 }?.let { kotlin.math.round(it).toInt() })
+                isVideo -> return null // the embed page left out the video file; let another route handle it
+                display != null -> MediaItem(MediaKind.IMAGE, display, display, "$name.jpg", w, h)
+                else -> null
+            }
+        }
+        if (items.isEmpty()) return null
+        val isReel = kind == LinkKind.REEL || m.optString("product_type") == "clips"
+        return FetchResult(if (isReel) LinkKind.REEL else kind, owner, caption, items,
+            verified = m.optJSONObject("owner")?.optBoolean("is_verified") == true)
     }
 
     private var tokens: Pair<String, String?>? = null
