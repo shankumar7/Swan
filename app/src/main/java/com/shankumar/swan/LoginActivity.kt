@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
+import android.webkit.WebStorage
+import androidx.compose.runtime.LaunchedEffect
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -69,11 +71,15 @@ import com.shankumar.swan.ui.pressable
  * checkpoint; once the session cookie appears we close and the API client uses it.
  */
 class LoginActivity : ComponentActivity() {
+    /** Mobile login page (default) or Instagram's desktop page, offered when the mobile one won't load. */
+    private var desktop by mutableStateOf(false)
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         CookieManager.getInstance().setAcceptCookie(true)
+        Instagram.init(this)
 
         setContent {
             SwanTheme {
@@ -82,9 +88,26 @@ class LoginActivity : ComponentActivity() {
                 var loading by remember { mutableStateOf(true) }
                 var webView by remember { mutableStateOf<WebView?>(null) }
                 var error by remember { mutableStateOf<String?>(null) }
-                fun retry() {
+                var attempt by remember { mutableStateOf(0) }
+                var lastUrl by remember { mutableStateOf("") }
+                val consoleErrors = remember { mutableListOf<String>() }
+                fun retry(useDesktop: Boolean = desktop) {
+                    desktop = useDesktop
                     error = null
-                    webView?.loadUrl("${Instagram.BASE}/accounts/login/")
+                    consoleErrors.clear()
+                    webView?.apply {
+                        settings.userAgentString = Instagram.loginUa(desktop)
+                        clearCache(true)
+                        loadUrl("${Instagram.BASE}/accounts/login/")
+                    }
+                    attempt++
+                }
+                // Never spin forever: if the page hasn't finished after 25 s, say so with what we know.
+                LaunchedEffect(attempt) {
+                    kotlinx.coroutines.delay(25_000)
+                    if (loading && error == null && !isFinishing) {
+                        error = "The login page stopped loading at ${(progress * 100).toInt()}%."
+                    }
                 }
                 val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -125,9 +148,15 @@ class LoginActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize().padding(1.dp).clip(RoundedCornerShape(21.dp)),
                                 factory = { ctx ->
                                     WebView(ctx).apply {
+                                        // A broken cached copy of Instagram's page (its offline "service worker" cache)
+                                        // can freeze it part-way. Nobody is logged in yet, so start from a clean slate.
+                                        if (!Instagram.isLoggedIn) {
+                                            WebStorage.getInstance().deleteAllData()
+                                            clearCache(true)
+                                        }
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
-                                        settings.userAgentString = Instagram.browserUa(settings.userAgentString)
+                                        settings.userAgentString = Instagram.loginUa(desktop)
                                         // Nothing local is reachable from this page.
                                         settings.allowFileAccess = false
                                         settings.allowContentAccess = false
@@ -141,9 +170,19 @@ class LoginActivity : ComponentActivity() {
                                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                         webChromeClient = object : android.webkit.WebChromeClient() {
                                             override fun onProgressChanged(view: WebView?, newProgress: Int) { progress = newProgress / 100f }
+                                            override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+                                                if (m?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                                                    consoleErrors.add(m.message().take(140))
+                                                    while (consoleErrors.size > 3) consoleErrors.removeAt(0)
+                                                }
+                                                return true
+                                            }
                                         }
                                         webViewClient = object : WebViewClient() {
-                                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { loading = true }
+                                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                                loading = true
+                                                lastUrl = url.orEmpty()
+                                            }
                                             override fun onPageFinished(view: WebView?, url: String?) {
                                                 loading = false
                                                 CookieManager.getInstance().flush()
@@ -202,7 +241,22 @@ class LoginActivity : ComponentActivity() {
                                     Spacer(Modifier.height(6.dp))
                                     Text(msg, color = p.inkDim, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
                                     Spacer(Modifier.height(18.dp))
-                                    SwanButton("Retry", icon = Icons.Rounded.Refresh, height = 46.dp, onClick = { retry() })
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        SwanButton("Retry", icon = Icons.Rounded.Refresh, height = 46.dp, onClick = { retry() })
+                                        SwanButton(
+                                            if (desktop) "Try mobile page" else "Try desktop page",
+                                            style = com.shankumar.swan.ui.BtnStyle.Secondary, height = 46.dp,
+                                            onClick = { retry(useDesktop = !desktop) },
+                                        )
+                                    }
+                                    // What we know, for troubleshooting.
+                                    val details = listOfNotNull(
+                                        "Page: ${if (desktop) "desktop" else "mobile"}",
+                                        lastUrl.takeIf { it.isNotEmpty() }?.let { "Last URL: " + it.substringBefore("?").removePrefix("https://") },
+                                        "Progress: ${(progress * 100).toInt()}%",
+                                    ) + consoleErrors.map { "Page error: $it" }
+                                    Spacer(Modifier.height(16.dp))
+                                    Text(details.joinToString("\n"), color = p.inkFaint, fontSize = 11.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
                                 }
                             }
                         }
@@ -220,6 +274,7 @@ class LoginActivity : ComponentActivity() {
 
     private fun done() {
         if (isFinishing) return
+        Instagram.desktopLogin = desktop
         setResult(RESULT_OK)
         finish()
     }
