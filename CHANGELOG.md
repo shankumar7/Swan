@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.3.1 — 2026-11-29
+
+### Fixed
+- Login page showed a blank white box. Swan now presents itself to Instagram as the phone's normal Chrome (not an embedded browser), lets the page's own frames load, and shows a clear message with Retry if the page still fails
+- Public reels and posts could fail with "Post not found" when Instagram hid them from logged-out requests. Swan now also tries Instagram's public embed page before asking you to log in, and explains what happened if both routes fail
+
+### Changed
+- Removed the link-status line and the decorative dots
+- Login screen has a Reload button
+
 ## v2.3.0 — 2026-11-28
 
 ### Changed
