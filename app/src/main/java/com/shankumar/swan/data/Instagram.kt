@@ -108,11 +108,25 @@ object Instagram {
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", DESKTOP_UA).build()) }
         .build()
 
+    /** Whether the account was logged in through the desktop login page (then requests must look desktop too). */
+    var desktopLogin: Boolean
+        get() = ::prefs.isInitialized && prefs.getBoolean("desktop_login", false)
+        set(v) { prefs.edit().putBoolean("desktop_login", v).apply() }
+
+    /** The user agent the login page uses, and so every logged-in request after it. */
+    fun loginUa(desktop: Boolean): String = if (desktop) DESKTOP_UA else deviceUa
+    private val accountAppId get() = if (desktopLogin) APP_ID_DESKTOP else APP_ID_MOBILE
+
     private val account: OkHttpClient = cdn.newBuilder()
         .cookieJar(WebViewCookieJar())
         .apply { interceptors().clear() }
-        .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", deviceUa).build()) }
+        .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", loginUa(desktopLogin)).build()) }
         .build()
+
+    /* What each step of the last fetch got back, shown under "Details" when a fetch fails. */
+    private val trail = java.util.Collections.synchronizedList(mutableListOf<String>())
+    val lastTrail: List<String> get() = synchronized(trail) { trail.toList() }
+    private fun note(step: String) { trail.add(step) }
 
     private fun accountCookie(name: String): String? =
         CookieManager.getInstance().getCookie(BASE)
@@ -174,6 +188,7 @@ object Instagram {
     // ------------------------------------------------------------------ public API
 
     fun fetch(input: String): FetchResult {
+        trail.clear()
         val link = LinkParser.parse(LinkParser.extractLink(input))
         val key = when (link) {
             is ParsedLink.Post -> "p:${link.shortcode}"
@@ -201,14 +216,21 @@ object Instagram {
             anonGraphqlPost(shortcode)?.let { return parseMedia(it, kind) }
             null
         } catch (e: SwanException) {
+            note("Web query: ${e.message}")
             e
+        } catch (e: java.io.IOException) {
+            note("Web query: network error (${e.javaClass.simpleName})")
+            null
         }
         // ...then the public embed page that websites use to show posts, which Instagram
         // still serves logged out when it hides the post from the web app.
         try {
             embedPost(shortcode, kind)?.let { return it }
         } catch (e: SwanException) {
+            note("Embed page: ${e.message}")
             if (anonError == null) anonError = e
+        } catch (e: java.io.IOException) {
+            note("Embed page: network error (${e.javaClass.simpleName})")
         }
         if (!isLoggedIn) {
             val e = anonError
@@ -222,10 +244,12 @@ object Instagram {
         // 2) With the account, only when the logged-out route couldn't get it.
         val item = try {
             accountGet("$BASE/api/v1/media/${mediaId(shortcode)}/info/").optJSONArray("items")?.optJSONObject(0)
+                .also { if (it == null) note("Account media info: no media") }
         } catch (e: SwanException) {
+            note("Account media info: ${e.message}")
             if (e.message?.contains("slow down") == true) throw e
             null
-        } ?: accountGraphqlPost(shortcode)
+        } ?: accountGraphqlPost(shortcode).also { if (it == null) note("Account query: no media") }
             ?: throw SwanException("Post not found. It may be deleted, or from a private account you don't follow.")
         return parseMedia(item, kind)
     }
@@ -250,9 +274,15 @@ object Instagram {
             .header("Sec-Fetch-Mode", "cors")
             .header("Sec-Fetch-Site", "same-origin")
             .post(form.build()).build()
-        return execJson(anon, req, isAccount = false)
-            .optJSONObject("data")?.optJSONObject("xdt_api__v1__media__shortcode__web_info")
+        val json = execJson(anon, req, isAccount = false)
+        val item = json.optJSONObject("data")?.optJSONObject("xdt_api__v1__media__shortcode__web_info")
             ?.optJSONArray("items")?.optJSONObject(0)
+        if (item == null) {
+            val err = json.optJSONArray("errors")?.optJSONObject(0)?.optString("message")
+                ?: json.optString("message").ifBlank { null }
+            note("Web query: no media" + (err?.let { " ($it)" } ?: if (json.isNull("data")) " (data: null)" else ""))
+        }
+        return item
     }
 
     private fun accountGraphqlPost(shortcode: String): JSONObject? {
@@ -262,7 +292,7 @@ object Instagram {
             .add("doc_id", DOC_ID_POST)
             .add("server_timestamps", "true")
             .build()
-        val req = Request.Builder().url("$BASE/graphql/query").igHeaders(APP_ID_MOBILE, accountCookie("csrftoken")).post(form).build()
+        val req = Request.Builder().url("$BASE/graphql/query").igHeaders(accountAppId, accountCookie("csrftoken")).post(form).build()
         return execJson(account, req, isAccount = true)
             .optJSONObject("data")?.optJSONObject("xdt_api__v1__media__shortcode__web_info")
             ?.optJSONArray("items")?.optJSONObject(0)
@@ -276,11 +306,14 @@ object Instagram {
                 .header("Referer", "https://www.google.com/").build()
         ).execute().use { r ->
             if (r.code == 429) throw SwanException("Instagram is rate-limiting this network. Wait a few minutes and try again.")
-            if (!r.isSuccessful) return null
+            if (!r.isSuccessful) { note("Embed page: HTTP ${r.code}"); return null }
             r.body?.string().orEmpty()
         }
-        val media = embedMedia(html) ?: return null
-        return parseLegacyNode(media, kind)
+        val media = embedMedia(html) ?: run {
+            note("Embed page: no media data in page (${html.length / 1024} KB" + (if ("login" in html.take(4000).lowercase()) ", asks for login" else "") + ")")
+            return null
+        }
+        return parseLegacyNode(media, kind) ?: run { note("Embed page: video file not included"); null }
     }
 
     /** The embed page carries the post as JSON in one of two places, depending on its version. */
@@ -343,7 +376,10 @@ object Instagram {
             r.body?.string().orEmpty()
         }
         val lsd = Regex(""""LSD",\[],\{[^{}]*"token":"([^"]+)"""").find(html)?.groupValues?.get(1)
-            ?: throw SwanException(LOGIN_MSG, needsLogin = true)
+            ?: run {
+                note("Start page: no LSD token (${html.length / 1024} KB)")
+                throw SwanException(LOGIN_MSG, needsLogin = true)
+            }
         val av = Regex(""""IG_USER_EIMU":"?(\d+)""").find(html)?.groupValues?.get(1)
         return (lsd to av).also { tokens = it; tokensAt = System.currentTimeMillis() }
     }
@@ -438,7 +474,7 @@ object Instagram {
 
     private fun accountGet(url: String): JSONObject {
         paceAccount()
-        return execJson(account, Request.Builder().url(url).igHeaders(APP_ID_MOBILE, accountCookie("csrftoken")).build(), isAccount = true)
+        return execJson(account, Request.Builder().url(url).igHeaders(accountAppId, accountCookie("csrftoken")).build(), isAccount = true)
     }
 
     private fun execJson(client: OkHttpClient, req: Request, isAccount: Boolean): JSONObject = client.newCall(req).execute().use { r ->
@@ -446,6 +482,7 @@ object Instagram {
         val text = body.trimStart().removePrefix("for (;;);")
         val json = if (text.startsWith("{")) runCatching { JSONObject(text) }.getOrNull() else null
         val msg = json?.optString("message").orEmpty()
+        if (json == null || !r.isSuccessful) note("${req.url.encodedPath}: HTTP ${r.code}" + if (json == null) ", not JSON" else "")
 
         // Instagram pushing back: stop using the account for a while instead of retrying.
         val checkpoint = msg.contains("checkpoint", true) || msg.contains("challenge", true) ||
