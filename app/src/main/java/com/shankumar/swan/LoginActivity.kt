@@ -5,7 +5,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -52,7 +54,12 @@ import androidx.webkit.WebViewFeature
 import com.shankumar.swan.data.Instagram
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.shankumar.swan.ui.SwanButton
 import com.shankumar.swan.ui.ThinProgress
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.ui.text.style.TextAlign
 import com.shankumar.swan.ui.LocalPalette
 import com.shankumar.swan.ui.SwanTheme
 import com.shankumar.swan.ui.pressable
@@ -74,6 +81,11 @@ class LoginActivity : ComponentActivity() {
                 var progress by remember { mutableStateOf(0f) }
                 var loading by remember { mutableStateOf(true) }
                 var webView by remember { mutableStateOf<WebView?>(null) }
+                var error by remember { mutableStateOf<String?>(null) }
+                fun retry() {
+                    error = null
+                    webView?.loadUrl("${Instagram.BASE}/accounts/login/")
+                }
                 val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -87,14 +99,18 @@ class LoginActivity : ComponentActivity() {
                                 contentAlignment = Alignment.Center,
                             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = p.ink, modifier = Modifier.size(20.dp)) }
                             Spacer(Modifier.width(14.dp))
-                            Column {
-                                Text("Log in to Instagram", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Column(Modifier.weight(1f)) {
+                                Text("Log in to Instagram", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.Lock, null, tint = p.ok, modifier = Modifier.size(12.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("instagram.com · Swan never sees your password", color = p.inkDim, fontSize = 12.sp)
+                                    Text("Swan never sees your password", color = p.inkDim, fontSize = 12.sp, maxLines = 1)
                                 }
                             }
+                            Box(
+                                Modifier.size(42.dp).pressable { retry() }.background(p.surface2, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Rounded.Refresh, "Reload", tint = p.ink, modifier = Modifier.size(20.dp)) }
                         }
                         Spacer(Modifier.height(14.dp))
                         AnimatedVisibility(loading, enter = fadeIn(), exit = fadeOut()) {
@@ -111,6 +127,7 @@ class LoginActivity : ComponentActivity() {
                                     WebView(ctx).apply {
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
+                                        settings.userAgentString = Instagram.browserUa(settings.userAgentString)
                                         // Nothing local is reachable from this page.
                                         settings.allowFileAccess = false
                                         settings.allowContentAccess = false
@@ -130,9 +147,32 @@ class LoginActivity : ComponentActivity() {
                                             override fun onPageFinished(view: WebView?, url: String?) {
                                                 loading = false
                                                 CookieManager.getInstance().flush()
-                                                if (Instagram.isLoggedIn && url?.contains("/accounts/login") == false) done()
+                                                if (Instagram.isLoggedIn && url?.contains("/accounts/login") == false) { done(); return }
+                                                // If the page rendered nothing after a few seconds, say so instead of showing white.
+                                                view?.postDelayed({
+                                                    if (isFinishing || error != null) return@postDelayed
+                                                    view.evaluateJavascript("(document.body && document.body.innerText || '').trim().length") { len ->
+                                                        if ((len?.trim('"')?.toIntOrNull() ?: 0) == 0 && !Instagram.isLoggedIn) {
+                                                            error = "Instagram's login page came back empty. Check your connection and tap Retry."
+                                                        }
+                                                    }
+                                                }, 5_000)
+                                            }
+                                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, err: WebResourceError?) {
+                                                if (request?.isForMainFrame == true) {
+                                                    error = "Couldn't load Instagram (${err?.description ?: "network error"}). Check your connection and tap Retry."
+                                                }
+                                            }
+                                            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, resp: WebResourceResponse?) {
+                                                if (request?.isForMainFrame == true && (resp?.statusCode ?: 0) >= 400) {
+                                                    error = if (resp?.statusCode == 429) "Instagram is rate-limiting this network. Wait a few minutes and tap Retry."
+                                                            else "Instagram returned an error (${resp?.statusCode}). Tap Retry."
+                                                }
                                             }
                                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                                // Only top-level navigations are checked; the page's own frames (scripts,
+                                                // security checks) must load normally.
+                                                if (request?.isForMainFrame == false) return false
                                                 // Only Instagram and Meta's own login pages load here, over HTTPS.
                                                 // Anything else (help links, app deep links) opens outside, or not at all.
                                                 val url = request?.url ?: return true
@@ -148,6 +188,23 @@ class LoginActivity : ComponentActivity() {
                                     }
                                 },
                             )
+                            // Shown instead of a blank white page when loading fails.
+                            error?.let { msg ->
+                                Column(
+                                    Modifier.fillMaxSize().background(p.surface).padding(28.dp),
+                                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(Modifier.size(52.dp).background(p.surface2, CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.WifiOff, null, tint = p.inkDim, modifier = Modifier.size(24.dp))
+                                    }
+                                    Spacer(Modifier.height(14.dp))
+                                    Text("Login page didn't load", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(msg, color = p.inkDim, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+                                    Spacer(Modifier.height(18.dp))
+                                    SwanButton("Retry", icon = Icons.Rounded.Refresh, height = 46.dp, onClick = { retry() })
+                                }
+                            }
                         }
                     }
                 }
