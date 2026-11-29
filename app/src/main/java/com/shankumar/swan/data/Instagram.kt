@@ -232,8 +232,20 @@ object Instagram {
         } catch (e: java.io.IOException) {
             note("Embed page: network error (${e.javaClass.simpleName})")
         }
+        // ...and finally the post's own page, which carries the post data for visitors.
+        try {
+            pagePost("Post page", "$BASE/p/$shortcode/", shortcode, kind)?.let { return it }
+        } catch (e: java.io.IOException) {
+            note("Post page: network error (${e.javaClass.simpleName})")
+        }
         if (!isLoggedIn) {
             val e = anonError
+            val rateLimited = lastTrail.any { it.contains("rate limit", true) || it.contains("429") }
+            if (rateLimited) throw SwanException(
+                "Instagram is limiting logged-out requests from your network right now. " +
+                    "Log in to fetch it (logged-in requests aren't affected), or try again later.",
+                needsLogin = true,
+            )
             throw if (e != null && !e.needsLogin) e else SwanException(
                 "Instagram didn't show this post to a logged-out visitor. That happens with private accounts, " +
                     "and sometimes Instagram limits logged-out views on a network. Logging in usually fixes it.",
@@ -299,21 +311,89 @@ object Instagram {
     }
 
     /** Reads a post from its public embed page (instagram.com/p/<code>/embed/captioned/). */
-    private fun embedPost(shortcode: String, kind: LinkKind): FetchResult? {
+    private fun embedPost(shortcode: String, kind: LinkKind): FetchResult? =
+        pagePost("Embed page", "$BASE/p/$shortcode/embed/captioned/", shortcode, kind)
+
+    /** Loads an Instagram page logged out and reads the post out of the data embedded in it. */
+    private fun pagePost(label: String, url: String, shortcode: String, kind: LinkKind): FetchResult? {
         val html = anon.newCall(
-            Request.Builder().url("$BASE/p/$shortcode/embed/captioned/")
-                .header("Accept", "text/html").header("Accept-Language", "en-US,en;q=0.9")
+            Request.Builder().url(url)
+                .header("Accept", "text/html,application/xhtml+xml").header("Accept-Language", "en-US,en;q=0.9")
                 .header("Referer", "https://www.google.com/").build()
         ).execute().use { r ->
-            if (r.code == 429) throw SwanException("Instagram is rate-limiting this network. Wait a few minutes and try again.")
-            if (!r.isSuccessful) { note("Embed page: HTTP ${r.code}"); return null }
+            if (r.code == 429) { note("$label: HTTP 429 (rate limited)"); return null }
+            if (!r.isSuccessful) { note("$label: HTTP ${r.code}"); return null }
+            if (r.request.url.encodedPath.contains("/accounts/login")) { note("$label: redirected to login"); return null }
             r.body?.string().orEmpty()
         }
-        val media = embedMedia(html) ?: run {
-            note("Embed page: no media data in page (${html.length / 1024} KB" + (if ("login" in html.take(4000).lowercase()) ", asks for login" else "") + ")")
-            return null
+        return when (val found = pageMedia(html, shortcode)) {
+            is PageMedia.V1 -> parseMedia(found.json, kind)
+            is PageMedia.Legacy -> parseLegacyNode(found.json, kind) ?: run { note("$label: video file not included"); null }
+            null -> { note("$label: no media data in page (${html.length / 1024} KB)"); null }
         }
-        return parseLegacyNode(media, kind) ?: run { note("Embed page: video file not included"); null }
+    }
+
+    internal sealed interface PageMedia {
+        data class V1(val json: JSONObject) : PageMedia
+        data class Legacy(val json: JSONObject) : PageMedia
+    }
+
+    /**
+     * Finds the post's data inside an Instagram page. Pages embed it in a few shapes:
+     * the web app's own query result (xdt_api__v1__media__shortcode__web_info), the older
+     * "shortcode_media" object, or the embed page's escaped "contextJSON".
+     */
+    internal fun pageMedia(html: String, shortcode: String): PageMedia? {
+        for (obj in jsonObjectsAfter(html, "\"xdt_api__v1__media__shortcode__web_info\"")) {
+            val items = obj.optJSONArray("items") ?: continue
+            for (i in 0 until items.length()) {
+                val it = items.optJSONObject(i) ?: continue
+                if (it.optString("code").let { c -> c.isEmpty() || c == shortcode }) return PageMedia.V1(it)
+            }
+        }
+        for (obj in jsonObjectsAfter(html, "\"shortcode_media\"")) {
+            if (obj.optString("shortcode").let { c -> c.isEmpty() || c == shortcode }) return PageMedia.Legacy(obj)
+        }
+        embedMedia(html)?.let { return PageMedia.Legacy(it) }
+        return null
+    }
+
+    /** Every JSON object that directly follows `key:` in the text, parsed with proper brace matching. */
+    internal fun jsonObjectsAfter(text: String, key: String, max: Int = 6): List<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        var from = 0
+        while (out.size < max) {
+            val k = text.indexOf(key, from)
+            if (k < 0) break
+            from = k + key.length
+            var i = from
+            while (i < text.length && (text[i] == ':' || text[i].isWhitespace())) i++
+            if (i >= text.length || text[i] != '{') continue
+            val end = matchingBrace(text, i)
+            if (end < 0) continue
+            runCatching { JSONObject(text.substring(i, end + 1)) }.getOrNull()?.let(out::add)
+            from = end + 1
+        }
+        return out
+    }
+
+    /** Index of the '}' closing the '{' at [start], skipping braces inside JSON strings. */
+    private fun matchingBrace(s: String, start: Int): Int {
+        var depth = 0
+        var inString = false
+        var i = start
+        while (i < s.length) {
+            val c = s[i]
+            if (inString) {
+                if (c == '\\') i++ else if (c == '"') inString = false
+            } else when (c) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> if (--depth == 0) return i
+            }
+            i++
+        }
+        return -1
     }
 
     /** The embed page carries the post as JSON in one of two places, depending on its version. */

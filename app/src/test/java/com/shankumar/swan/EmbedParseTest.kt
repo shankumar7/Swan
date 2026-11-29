@@ -61,4 +61,33 @@ class EmbedParseTest {
         assertNull(Instagram.parseLegacyNode(evil, LinkKind.POST))
         assertNull(Instagram.embedMedia("<html>no data here</html>"))
     }
+
+    private fun v1Item(code: String) = JSONObject()
+        .put("code", code).put("media_type", 2).put("product_type", "clips")
+        .put("user", JSONObject().put("username", "night.city").put("is_verified", false))
+        .put("caption", JSONObject().put("text", "lights { and } \"quotes\""))
+        .put("video_versions", JSONArray().put(JSONObject().put("url", "https://scontent.cdninstagram.com/v/$code.mp4").put("width", 720).put("height", 1280)))
+        .put("image_versions2", JSONObject().put("candidates", JSONArray().put(JSONObject().put("url", "https://scontent.cdninstagram.com/v/$code.jpg").put("width", 720).put("height", 1280))))
+
+    @Test fun readsWebAppDataEmbeddedInPostPage() {
+        val items = JSONArray().put(v1Item("OTHER")).put(v1Item("DXyz9"))
+        val web = JSONObject().put("xdt_api__v1__media__shortcode__web_info", JSONObject().put("items", items))
+        val result = JSONObject().put("__bbox", JSONObject().put("result", JSONObject().put("data", web)))
+        val data = JSONObject().put("require", JSONArray().put(JSONArray().put("RelayPrefetchedStreamCache").put(result)))
+        val html = """<html><head><script type="application/json" data-sjs>${data}</script></head><body>{ not json</body></html>"""
+        val found = Instagram.pageMedia(html, "DXyz9")
+        assert(found is Instagram.PageMedia.V1)
+        assertEquals("DXyz9", (found as Instagram.PageMedia.V1).json.getString("code"))
+    }
+
+    @Test fun readsLegacyShortcodeMediaAndBraceMatches() {
+        val media = node(false, 3).put("shortcode", "LEG1").put("owner", JSONObject().put("username", "old"))
+            .put("edge_media_to_caption", JSONObject().put("edges", JSONArray().put(JSONObject().put("node", JSONObject().put("text", "brace } in caption {")))))
+        val html = """<script>window.x = {"graphql":{"shortcode_media":${media}}};</script>"""
+        val found = Instagram.pageMedia(html, "LEG1")
+        assert(found is Instagram.PageMedia.Legacy)
+        val r = Instagram.parseLegacyNode((found as Instagram.PageMedia.Legacy).json, LinkKind.POST)!!
+        assertEquals("brace } in caption {", r.caption)
+        assertNull(Instagram.pageMedia("<html>nothing</html>", "LEG1"))
+    }
 }
