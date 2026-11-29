@@ -78,8 +78,6 @@ fun PreviewDialog(
             // Top: position pill and close.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.background(Panel, CircleShape).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).background(Color(0xFF86F9B5), CircleShape))
-                    Spacer(Modifier.width(7.dp))
                     Text(
                         (if (total > 1) "${index + 1} of $total · " else "") + if (item.kind == MediaKind.VIDEO) "Video" else kind.label,
                         color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium,

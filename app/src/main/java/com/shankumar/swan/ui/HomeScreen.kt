@@ -254,7 +254,7 @@ private fun TopBar(user: String?, updateReady: Boolean, onAccount: () -> Unit, o
         AnimatedContent(user, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "user") { u ->
             Row(
                 Modifier.height(34.dp).clip(CircleShape).pressable(onClick = onAccount).background(p.surface3, CircleShape)
-                    .padding(start = if (u == null) 10.dp else 12.dp, end = 14.dp),
+                    .padding(start = if (u == null) 10.dp else 6.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (u == null) {
@@ -262,7 +262,9 @@ private fun TopBar(user: String?, updateReady: Boolean, onAccount: () -> Unit, o
                     Spacer(Modifier.width(6.dp))
                     Text("Log in", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 } else {
-                    Box(Modifier.size(6.dp).background(p.ok, CircleShape))
+                    Box(Modifier.size(22.dp).background(p.surface2, CircleShape), contentAlignment = Alignment.Center) {
+                        Text(u.removePrefix("@").take(1).uppercase(), color = p.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
                     Spacer(Modifier.width(7.dp))
                     Text(if (u == "Logged in") u else "@$u", color = p.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
@@ -318,12 +320,9 @@ private fun Headline() {
 @Composable
 private fun InputCard(state: UiState, onInput: (String) -> Unit, onFetch: () -> Unit, onPaste: () -> Unit, onLogin: () -> Unit) {
     val p = LocalPalette.current
-    val detected = remember(state.input) { LinkParser.detect(state.input) }
     SwanCard(Modifier.fillMaxWidth().rise(2), padding = PaddingValues(20.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("SOURCE", color = p.inkFaint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
-            LiveStatus(detected, loggedIn = state.user != null)
-        }
+        Text("SOURCE", color = p.inkFaint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(start = 2.dp, bottom = 10.dp))
         LinkField(state.input, onInput, onGo = onFetch)
         AnimatedVisibility(
             visible = state.error != null,
@@ -336,31 +335,6 @@ private fun InputCard(state: UiState, onInput: (String) -> Unit, onFetch: () -> 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SwanButton("Paste", Modifier.weight(1f), icon = Icons.Rounded.ContentPaste, style = BtnStyle.Secondary, onClick = onPaste)
             SwanButton("Fetch", Modifier.weight(1f), icon = Icons.Rounded.Download, loading = state.loading, onClick = onFetch)
-        }
-    }
-}
-
-/** "● Reel link detected", with a gently breathing dot. */
-@Composable
-private fun LiveStatus(kind: LinkKind?, loggedIn: Boolean) {
-    val p = LocalPalette.current
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.35f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "a",
-    )
-    val dot by animateColorAsState(if (kind != null) p.highlight else p.inkFaint, tween(200), label = "dot")
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).graphicsLayer { alpha = if (kind != null) pulse else 1f }.background(dot, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        AnimatedContent(kind, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "status") { k ->
-            Text(
-                when (k) {
-                    LinkKind.POST -> "Post link detected"
-                    LinkKind.REEL -> "Reel link detected"
-                    LinkKind.STORY -> if (loggedIn) "Story link detected" else "Story · needs login"
-                    null -> "Awaiting link"
-                },
-                color = if (k != null) p.highlight else p.inkFaint, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
-            )
         }
     }
 }
@@ -620,19 +594,12 @@ private fun Ring(progress: Float) {
 @Composable
 private fun FetchingPill() {
     val p = LocalPalette.current
-    val ping by rememberInfiniteTransition(label = "ping").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "p",
-    )
     Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier.background(p.surface3, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp).rise(0),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(14.dp).graphicsLayer { scaleX = 0.4f + ping * 0.8f; scaleY = 0.4f + ping * 0.8f; alpha = 1f - ping }
-                    .background(p.ink, CircleShape))
-                Box(Modifier.size(6.dp).background(p.ink, CircleShape))
-            }
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(13.dp), color = p.inkDim, strokeWidth = 1.8.dp)
             Spacer(Modifier.width(8.dp))
             Text("Fetching from Instagram…", color = p.inkDim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
         }

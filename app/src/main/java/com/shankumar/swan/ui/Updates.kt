@@ -72,11 +72,8 @@ fun UpdateBanner(update: UpdateState, vm: MainViewModel) {
     SwanCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Row(Modifier.background(p.surface3, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).background(p.ok, CircleShape))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Update available", color = p.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                }
+                Text("Update available", color = p.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.background(p.surface3, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("${Updater.currentVersion} → ${info.version}", color = p.ink, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, letterSpacing = (-0.3).sp)
