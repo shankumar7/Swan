@@ -272,3 +272,7 @@ Then open http://127.0.0.1:5000. `./start.sh --lan` makes it reachable from your
 ## Disclaimer
 
 Swan is a personal project for saving content for your own offline use. It isn't affiliated with or endorsed by Instagram or Meta. Automated downloading is against Instagram's Terms of Use, and the content belongs to its creators: don't repost other people's work without permission. Use at your own risk.
+
+## License
+
+[MIT](LICENSE). The license covers Swan's code only, not any content you save with it.
